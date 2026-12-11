@@ -41,13 +41,14 @@ public final class ProxyCommands {
 	}
 
 	@Command(name = "onyxium kick", permission = "onyxium.kick", description = "Kicks the target player from the proxy")
-	public void kick(CommandSource source, Player target, @Greedy Optional<String> reason) {
-		if(target == null) {
+	public void kick(CommandSource source, String target, @Greedy Optional<String> reason) {
+		var player = proxy.player(target);
+		if (player.isEmpty()) {
 			source.sendMessage("This player is not online.");
 			return;
 		}
 
-		target.disconnect(FormattedMessage.builder()
+		player.get().disconnect(FormattedMessage.builder()
 				.text("You have been kicked: ")
 				.color("#777777")
 				.append(reason.orElse("No reason provided."))

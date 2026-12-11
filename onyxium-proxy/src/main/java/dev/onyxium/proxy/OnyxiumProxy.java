@@ -43,10 +43,7 @@ public final class OnyxiumProxy implements ProxyServer, Lifecycle {
 	public OnyxiumProxy(@NotNull NettyNetworkManager networkManager) {
 		this.networkManager = Objects.requireNonNull(networkManager, "networkManager");
 
-		this.commandDispatcher.argumentParser()
-			.register(Player.class, (string) ->
-				this.networkManager.players().player(string).orElse(null)
-			);
+		this.commandDispatcher.argumentParser().register(Player.class, name -> player(name).orElseThrow(IllegalArgumentException::new));
 
 		this.commandDispatcher.registerHandler(new ProxyCommands(this));
 	}
