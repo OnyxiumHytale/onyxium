@@ -23,6 +23,8 @@ public final class ProxyPlayer implements Player {
 
 	private volatile BackendServer currentBackend;
 
+	private final Set<ProxyPlayer> editors = new HashSet<>();
+
 	private Consumer<BackendServer> switchRequest;
 
 	private final ProtocolConnection connection;
@@ -73,9 +75,23 @@ public final class ProxyPlayer implements Player {
 		return active() ? Optional.ofNullable(currentBackend) : Optional.empty();
 	}
 
-	/// Only the upstream session on the connection's event loop updates this reference.
+	/// Editors belong to the backend where they opened. Never send edits to a new world.
 	public void currentBackend(BackendServer backend) {
+		for (var editor : editors)
+			editor.disconnect(FormattedMessage.text("Your game left this backend."));
+		editors.clear();
 		currentBackend = backend;
+	}
+
+	/// Both connections share the proxy listener's event loop. Pin the editor to
+	/// the authenticated player's destination without taking another player slot.
+	public boolean attachEditor(ProxyPlayer editor) {
+		if (!active() || currentBackend == null)
+			return false;
+		editor.currentBackend = currentBackend;
+		editors.add(editor);
+		editor.connection.onClose(() -> editors.remove(editor));
+		return true;
 	}
 
 	/// The command runs on a virtual thread. Only touch the route on its QUIC event loop.

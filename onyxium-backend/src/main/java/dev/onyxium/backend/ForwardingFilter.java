@@ -20,6 +20,7 @@ import com.hypixel.hytale.server.core.io.ProtocolVersion;
 import com.hypixel.hytale.server.core.io.adapter.PacketFilter;
 import com.hypixel.hytale.server.core.io.handlers.InitialPacketHandler;
 import com.hypixel.hytale.server.core.io.handlers.SetupPacketHandler;
+import com.hypixel.hytale.server.core.io.handlers.login.AuthenticationPacketHandler.AuthHandlerSupplier;
 import com.hypixel.hytale.server.core.modules.i18n.I18nModule;
 import com.hypixel.hytale.server.core.universe.Universe;
 import org.jetbrains.annotations.Nullable;
@@ -48,7 +49,7 @@ final class ForwardingFilter implements PacketFilter {
 
 		var channel = handler.getChannel();
 		try {
-			if (tokens == null || !(packet instanceof Connect connect) || connect.clientType != ClientType.Game) {
+			if (tokens == null || !(packet instanceof Connect connect) || connect.clientType == null) {
 				channel.closeConnection();
 				return true;
 			}
@@ -101,7 +102,7 @@ final class ForwardingFilter implements PacketFilter {
 		}
 
 		var maxPlayers = server.getConfig().getMaxPlayers();
-		if (maxPlayers > 0 && Universe.get().getPlayerCount() >= maxPlayers) {
+		if (connect.clientType == ClientType.Game && maxPlayers > 0 && Universe.get().getPlayerCount() >= maxPlayers) {
 			channel.disconnect(Message.translation("client.general.disconnect.serverFull").getFormattedMessage());
 			return;
 		}
@@ -112,11 +113,21 @@ final class ForwardingFilter implements PacketFilter {
 			return;
 		}
 
+		// Hytale's editor handler performs its own access and asset permission checks.
+		AuthHandlerSupplier handler = switch (connect.clientType) {
+			case Game -> SetupPacketHandler::new;
+			case Editor -> InitialPacketHandler.EDITOR_PACKET_HANDLER_SUPPLIER;
+		};
+		if (handler == null) {
+			channel
+				.disconnect(Message.translation("client.general.disconnect.editorNotSupported").getFormattedMessage());
+			return;
+		}
 		var forwarded = new ForwardedChannelConnection(channel, identity.address());
 		var language = I18nModule.get().resolveLanguage(connect.language);
-		var setup = new SetupPacketHandler(forwarded, new ProtocolVersion(connect.protocolCrc), language, auth);
+		var setup = handler.create(forwarded, new ProtocolVersion(connect.protocolCrc), language, auth);
 
-		// Registering the setup handler can immediately send world settings.
+		// Either handler can send packets as soon as it's registered.
 		channel.writeAndFlush(new AuthGrant(tokens.acknowledgement(connect.identityToken), null));
 		channel.setChannelHandler(setup);
 	}

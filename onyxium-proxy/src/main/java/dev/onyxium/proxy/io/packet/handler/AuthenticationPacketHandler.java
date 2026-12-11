@@ -16,6 +16,7 @@ import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.auth.AuthenticatedProfile;
 import dev.onyxium.proxy.io.connection.DisconnectErrorCode;
 import dev.onyxium.proxy.io.connection.ProtocolConnection;
+import dev.onyxium.proxy.io.packet.ClientType;
 import dev.onyxium.proxy.io.packet.Packet;
 import dev.onyxium.proxy.io.packet.auth.AuthGrant;
 import dev.onyxium.proxy.io.packet.auth.AuthToken;
@@ -134,6 +135,17 @@ public final class AuthenticationPacketHandler extends GenericPacketHandler {
 			return;
 		}
 		var player = new ProxyPlayer(connection, identity, connect, login.proxy().permissionService());
+		// The editor authenticates separately with the same UUID as its game session.
+		if (connect.clientType() == ClientType.EDITOR) {
+			var owner = login.players().player(identity.uniqueId()).orElse(null);
+			if (owner == null || !owner.attachEditor(player)) {
+				connection.disconnect(FormattedMessage.text("Join a backend before opening the asset editor."),
+						DisconnectErrorCode.AUTH_FAILED);
+				return;
+			}
+			forward(player);
+			return;
+		}
 
 		state = State.CHECKING_LOGIN;
 		var event = new PostLoginEvent(player);
@@ -142,16 +154,16 @@ public final class AuthenticationPacketHandler extends GenericPacketHandler {
 				connection.disconnect(event.getCancelledMessage(), DisconnectErrorCode.AUTH_FAILED);
 				return;
 			}
-			register(player);
+			if (!login.players().register(player)) {
+				connection.disconnect(FormattedMessage.text("You are already connected to this proxy."),
+						DisconnectErrorCode.AUTH_FAILED);
+				return;
+			}
+			forward(player);
 		});
 	}
 
-	private void register(ProxyPlayer player) {
-		if (!login.players().register(player)) {
-			connection.disconnect(FormattedMessage.text("You are already connected to this proxy."),
-					DisconnectErrorCode.AUTH_FAILED);
-			return;
-		}
+	private void forward(ProxyPlayer player) {
 		state = State.COMPLETE;
 		connection.authenticated();
 		connection.setPacketHandler(new AuthenticatedPacketHandler(connection));

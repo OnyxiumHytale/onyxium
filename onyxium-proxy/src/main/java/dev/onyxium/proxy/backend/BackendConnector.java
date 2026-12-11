@@ -39,6 +39,7 @@ import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.io.QuicTransportParameters;
 import dev.onyxium.proxy.io.connection.DisconnectErrorCode;
 import dev.onyxium.proxy.io.connection.HytaleProtocolConnection;
+import dev.onyxium.proxy.io.packet.ClientType;
 import dev.onyxium.proxy.io.packet.Packet;
 import dev.onyxium.proxy.io.packet.PacketDecoder;
 import dev.onyxium.proxy.io.packet.PacketEncoder;
@@ -48,6 +49,7 @@ import dev.onyxium.proxy.io.packet.auth.Connect;
 import dev.onyxium.proxy.io.packet.connection.ServerDisconnect;
 import dev.onyxium.proxy.io.packet.handler.AuthenticatedPacketHandler;
 import dev.onyxium.proxy.io.packet.handler.ForwardingPacketHandler;
+import dev.onyxium.proxy.io.packet.handler.GenericPacketHandler;
 import dev.onyxium.proxy.io.packet.player.ClientReady;
 import dev.onyxium.proxy.player.ProxyPlayer;
 import dev.onyxium.proxy.util.SelfSignedCertificate;
@@ -115,14 +117,19 @@ public final class BackendConnector {
 		}
 
 		void start() {
-			current = new Session(this, servers.getFirst(), 0);
+			if (player.clientType() == ClientType.EDITOR) {
+				current = new Session(this, player.currentBackend().orElseThrow(), -1);
+			}
+			else {
+				current = new Session(this, servers.getFirst(), 0);
+				player.onSwitchRequest(this::switchTo);
+			}
 			client.onClose(() -> {
 				current.close();
 				if (pending != null)
 					pending.close();
 			});
 			client.auxiliaryStreams(stream -> current.clientStream(stream));
-			player.onSwitchRequest(this::switchTo);
 			current.connect();
 		}
 
@@ -195,8 +202,8 @@ public final class BackendConnector {
 
 		private boolean playing;
 
-		/// Only initial login attempts participate in ordered fallback. An explicit
-		/// switch uses -1 and returns to the live session if setup fails.
+		/// Only initial game logins participate in ordered fallback. Editors and
+		/// explicit switches use -1 because they target a specific backend.
 		private final int index;
 
 		private final BackendServer server;
@@ -492,7 +499,19 @@ public final class BackendConnector {
 							.schedule(() -> fail("Backend setup timed out."), 30, TimeUnit.SECONDS);
 						return;
 					}
-					client.setPacketHandler(new ForwardingPacketHandler(player, route.commands, route::forward));
+					if (player.clientType() == ClientType.EDITOR) {
+						// Editors bypass game commands and world switches.
+						client.setPacketHandler(new GenericPacketHandler(client) {
+							@Override
+							protected void handle(Packet packet) {
+								send(packet);
+								client.readEnabled(game.isWritable());
+							}
+						});
+					}
+					else {
+						client.setPacketHandler(new ForwardingPacketHandler(player, route.commands, route::forward));
+					}
 					activate();
 					return;
 				}
