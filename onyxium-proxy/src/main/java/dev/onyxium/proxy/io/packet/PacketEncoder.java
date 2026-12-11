@@ -9,7 +9,7 @@ public class PacketEncoder extends MessageToByteEncoder<Packet> {
 	@Override
 	protected void encode(ChannelHandlerContext ctx, Packet packet, ByteBuf buf) throws Exception {
 		switch (packet) {
-			case UnknownPacket u -> buf.writeBytes(u.bytes());
+			case UnknownPacket frame -> frame.serialize(buf);
 			default -> {
 				var lengthPosition = buf.writerIndex();
 				buf.writeIntLE(-1);

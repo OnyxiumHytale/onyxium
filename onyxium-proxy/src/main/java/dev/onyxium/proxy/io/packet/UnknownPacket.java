@@ -6,22 +6,31 @@ import java.nio.ByteOrder;
 import io.netty.buffer.ByteBuf;
 
 /// An owned copy of the complete frame, including its header. Compression stays untouched.
-public record UnknownPacket(byte[] bytes) implements Packet {
-	public UnknownPacket {
+public final class UnknownPacket implements Packet {
+
+	private final byte[] bytes;
+
+	public UnknownPacket(byte[] bytes) {
 		if (bytes.length < 8 || ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt() != bytes.length - 8) {
 			throw new IllegalArgumentException("Invalid opaque packet frame");
 		}
-		bytes = bytes.clone();
+		this.bytes = bytes.clone();
 	}
 
-	@Override
+	/// The decoder has already validated the header. Copy once so the packet can
+	/// outlive Netty's input buffer without retaining a larger pooled allocation.
+	UnknownPacket(ByteBuf frame) {
+		bytes = new byte[frame.readableBytes()];
+		frame.readBytes(bytes);
+	}
+
 	public byte[] bytes() {
 		return bytes.clone();
 	}
 
 	@Override
 	public void serialize(ByteBuf buf) {
-		throw new UnsupportedOperationException("Opaque frames are written by PacketEncoder");
+		buf.writeBytes(bytes);
 	}
 
 	@Override
@@ -33,4 +42,5 @@ public record UnknownPacket(byte[] bytes) implements Packet {
 	public String toString() {
 		return "UnknownPacket[id=" + id() + ", size=" + bytes.length + "]";
 	}
+
 }

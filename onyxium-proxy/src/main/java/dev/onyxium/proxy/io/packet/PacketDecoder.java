@@ -36,14 +36,12 @@ public final class PacketDecoder extends ByteToMessageDecoder {
 		}
 		if (in.readableBytes() - 8 < length)
 			return;
-		in.skipBytes(8);
-		var payload = in.readSlice(length);
 		if (info == null) {
-			var frame = new byte[8 + length];
-			in.getBytes(start, frame);
-			out.add(new UnknownPacket(frame));
+			out.add(new UnknownPacket(in.readSlice(8 + length)));
 			return;
 		}
+		in.skipBytes(8);
+		var payload = in.readSlice(length);
 		try {
 			var packet = info.factory().apply(payload);
 			if (payload.isReadable())
