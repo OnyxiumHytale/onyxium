@@ -3,8 +3,10 @@ package dev.onyxium.backend;
 import java.lang.foreign.MemorySegment;
 import java.time.Instant;
 
+import com.hypixel.hytale.logger.HytaleLogger;
 import com.hypixel.hytale.protocol.Packet;
 import com.hypixel.hytale.protocol.ProtocolSettings;
+import com.hypixel.hytale.protocol.io.ChannelConnection;
 import com.hypixel.hytale.protocol.packets.auth.AuthGrant;
 import com.hypixel.hytale.protocol.packets.connection.ClientType;
 import com.hypixel.hytale.protocol.packets.connection.Connect;
@@ -20,100 +22,131 @@ import com.hypixel.hytale.server.core.io.handlers.InitialPacketHandler;
 import com.hypixel.hytale.server.core.io.handlers.SetupPacketHandler;
 import com.hypixel.hytale.server.core.modules.i18n.I18nModule;
 import com.hypixel.hytale.server.core.universe.Universe;
+import org.jetbrains.annotations.Nullable;
 
+import dev.onyxium.forwarding.ForwardedIdentity;
 import dev.onyxium.forwarding.ForwardingToken;
 
 final class ForwardingFilter implements PacketFilter {
 
-	private final ForwardingToken tokens;
+	private static final HytaleLogger LOGGER = HytaleLogger.forEnclosingClass();
+
+	private final @Nullable ForwardingToken tokens;
 
 	private final ForwardingToken.ReplayGuard replays = new ForwardingToken.ReplayGuard();
 
-	ForwardingFilter(ForwardingToken tokens) {
+	ForwardingFilter(@Nullable ForwardingToken tokens) {
 		this.tokens = tokens;
 	}
 
+	/// Consume every initial packet, including rejected connections. Hytale continues
+	/// normal packet handling if a filter returns false or lets an exception escape.
 	@Override
 	public boolean test(PacketHandler handler, Packet packet) {
 		if (!(handler instanceof InitialPacketHandler))
 			return false;
 
 		var channel = handler.getChannel();
-
 		try {
-			if (tokens == null || !(packet instanceof Connect connect))
-				throw new IllegalArgumentException();
-
+			if (tokens == null || !(packet instanceof Connect connect) || connect.clientType != ClientType.Game) {
+				channel.closeConnection();
+				return true;
+			}
 			if (!ProtocolSettings.validateCrc(connect.protocolCrc)) {
 				channel.disconnect(
 						Message.raw("Backend and proxy Hytale protocol versions differ.").getFormattedMessage());
 				return true;
 			}
 
-			if (connect.clientType != ClientType.Game)
-				throw new IllegalArgumentException();
-
-			var clientCertificate = channel.getClientCertificate();
-			var serverFingerprint = ServerAuthManager.getInstance().getServerCertificateFingerprint();
-
-			if (clientCertificate == null || serverFingerprint == null)
-				throw new IllegalArgumentException();
-
-			var now = Instant.now();
-			var claims = tokens.verify(connect.identityToken, ForwardingToken.fingerprint(clientCertificate),
-					serverFingerprint, unsignedPayload(connect), now);
-
-			if (!replays.accept(claims, now))
-				throw new IllegalArgumentException();
-
-			var server = HytaleServer.get();
-
-			if (!server.isBooted() || server.isShuttingDown()) {
-				channel.disconnect(Message.raw("Backend is not ready.").getFormattedMessage());
-				return true;
-			}
-
-			var maxPlayers = server.getConfig().getMaxPlayers();
-
-			if (maxPlayers > 0 && Universe.get().getPlayerCount() >= maxPlayers) {
-				channel.disconnect(Message.translation("client.general.disconnect.serverFull").getFormattedMessage());
-				return true;
-			}
-
-			if (connect.referralData != null
-					&& (connect.referralSource == null || connect.referralSource.host.isBlank()))
-				throw new IllegalArgumentException();
-
-			var identity = claims.identity();
-			var auth = new PlayerAuthentication(identity.uuid(), identity.username());
-
-			auth.setReferralData(connect.referralData);
-			auth.setReferralSource(connect.referralSource);
-
-			if (identity.skin() != null && !identity.skin().isEmpty()) {
-				var skin = CosmeticsModule.get().parseSkinFromJson(identity.skin());
-				if (skin == null)
-					throw new IllegalArgumentException();
-				CosmeticsModule.get().validateSkin(skin);
-				auth.setSkin(skin);
-			}
-
-			var forwarded = new ForwardedChannelConnection(channel, identity.address());
-			var setup = new SetupPacketHandler(forwarded, new ProtocolVersion(connect.protocolCrc),
-					connect.language.isBlank() ? I18nModule.DEFAULT_LANGUAGE : connect.language, auth);
-
-			channel.writeAndFlush(new AuthGrant(tokens.acknowledgement(connect.identityToken), null));
-			channel.setChannelHandler(setup);
+			var identity = verifyForwarding(channel, connect);
+			if (identity == null)
+				channel.closeConnection();
+			else
+				beginSetup(channel, connect, identity);
 		}
-
 		catch (Exception exception) {
-			// PacketAdapters logs and continues when filters throw; catch here to fail
-			// closed.
 			channel.closeConnection();
+			// Exception messages can contain packet data, including the signed token.
+			var trace = exception.getStackTrace();
+			LOGGER.atSevere()
+				.log("Unexpected forwarding failure (%s) at %s", exception.getClass().getName(),
+						trace.length == 0 ? "unknown" : trace[0]);
 		}
 		return true;
 	}
 
+	private @Nullable ForwardedIdentity verifyForwarding(ChannelConnection channel, Connect connect) {
+		var clientCertificate = channel.getClientCertificate();
+		var serverFingerprint = ServerAuthManager.getInstance().getServerCertificateFingerprint();
+		if (connect.identityToken == null || clientCertificate == null || serverFingerprint == null)
+			return null;
+
+		var clientFingerprint = ForwardingToken.fingerprint(clientCertificate);
+		var payload = unsignedPayload(connect);
+		var now = Instant.now();
+		try {
+			var claims = tokens.verify(connect.identityToken, clientFingerprint, serverFingerprint, payload, now);
+			return replays.accept(claims, now) ? claims.identity() : null;
+		}
+		catch (IllegalArgumentException invalidToken) {
+			return null;
+		}
+	}
+
+	private void beginSetup(ChannelConnection channel, Connect connect, ForwardedIdentity identity) {
+		var server = HytaleServer.get();
+		if (!server.isBooted() || server.isShuttingDown()) {
+			channel.disconnect(Message.raw("Backend is not ready.").getFormattedMessage());
+			return;
+		}
+
+		var maxPlayers = server.getConfig().getMaxPlayers();
+		if (maxPlayers > 0 && Universe.get().getPlayerCount() >= maxPlayers) {
+			channel.disconnect(Message.translation("client.general.disconnect.serverFull").getFormattedMessage());
+			return;
+		}
+
+		var auth = createAuthentication(connect, identity);
+		if (auth == null) {
+			channel.closeConnection();
+			return;
+		}
+
+		var forwarded = new ForwardedChannelConnection(channel, identity.address());
+		var language = I18nModule.get().resolveLanguage(connect.language);
+		var setup = new SetupPacketHandler(forwarded, new ProtocolVersion(connect.protocolCrc), language, auth);
+
+		// Registering the setup handler can immediately send world settings.
+		channel.writeAndFlush(new AuthGrant(tokens.acknowledgement(connect.identityToken), null));
+		channel.setChannelHandler(setup);
+	}
+
+	private static @Nullable PlayerAuthentication createAuthentication(Connect connect, ForwardedIdentity identity) {
+		var source = connect.referralSource;
+		if (connect.referralData != null && (source == null || source.host == null || source.host.isBlank()))
+			return null;
+
+		var auth = new PlayerAuthentication(identity.uuid(), identity.username());
+		auth.setReferralData(connect.referralData);
+		auth.setReferralSource(source);
+
+		if (identity.skin() != null && !identity.skin().isEmpty()) {
+			var cosmetics = CosmeticsModule.get();
+			var skin = cosmetics.parseSkinFromJson(identity.skin());
+			if (skin == null)
+				return null;
+			try {
+				cosmetics.validateSkin(skin);
+			}
+			catch (CosmeticsModule.InvalidSkinException invalidSkin) {
+				return null;
+			}
+			auth.setSkin(skin);
+		}
+		return auth;
+	}
+
+	/// Verify the same bytes the proxy signed before adding the token.
 	static byte[] unsignedPayload(Connect connect) {
 		var copy = new Connect(connect);
 		copy.identityToken = null;

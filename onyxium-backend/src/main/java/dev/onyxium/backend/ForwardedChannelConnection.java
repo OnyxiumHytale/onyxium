@@ -14,12 +14,14 @@ import com.hypixel.hytale.protocol.NetworkChannel;
 import com.hypixel.hytale.protocol.ToClientPacket;
 import com.hypixel.hytale.protocol.io.ChannelConnection;
 import com.hypixel.hytale.protocol.io.ConnectionHandler;
+import com.hypixel.hytale.protocol.io.ConnectionOrigin;
 import com.hypixel.hytale.protocol.io.PacketStatsRecorder;
 import com.hypixel.hytale.protocol.packets.connection.QuicApplicationErrorCode;
 import org.jetbrains.annotations.NotNull;
 
-public record ForwardedChannelConnection(ChannelConnection delegate,
-		InetSocketAddress address) implements ChannelConnection {
+/// Expose the verified player address on every stream, including reconnect checks.
+/// The underlying transport still owns the connection to the proxy.
+record ForwardedChannelConnection(ChannelConnection delegate, InetSocketAddress address) implements ChannelConnection {
 	@Override
 	public SocketAddress remoteAddress() {
 		return address;
@@ -32,8 +34,7 @@ public record ForwardedChannelConnection(ChannelConnection delegate,
 
 	@Override
 	public boolean isFromSameOrigin(ChannelConnection other) {
-		return other.remoteAddress() instanceof InetSocketAddress remote
-				&& address.getAddress().equals(remote.getAddress());
+		return ConnectionOrigin.isFromSameOrigin(address, other.remoteAddress());
 	}
 
 	@Override
