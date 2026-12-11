@@ -11,9 +11,10 @@ public final class EventHandler<T extends Event> {
 	private volatile EventRegistration[] registrations = new EventRegistration[0];
 
 	/// Adds a subscriber, preserving registration order for equal priorities.
+	/// The bus serializes updates per event type. Direct callers must do the same.
 	///
 	/// @param eventRegistration the subscriber to add
-	public synchronized void register(EventRegistration eventRegistration) {
+	public void register(EventRegistration eventRegistration) {
 		var current = registrations;
 
 		var updated = Arrays.copyOf(current, current.length + 1);
@@ -25,7 +26,7 @@ public final class EventHandler<T extends Event> {
 	}
 
 	/// Existing dispatches can finish using their snapshot.
-	synchronized boolean removeOwner(Object owner) {
+	boolean removeOwner(Object owner) {
 		registrations = Arrays.stream(registrations)
 			.filter(registration -> registration.owner() != owner)
 			.toArray(EventRegistration[]::new);

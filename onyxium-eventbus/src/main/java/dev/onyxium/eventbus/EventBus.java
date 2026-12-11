@@ -19,9 +19,11 @@ public final class EventBus {
 	}
 
 	/// Removes all subscriptions belonging to this owner by identity.
-	public synchronized void unregister(Object owner) {
+	public void unregister(Object owner) {
 		Objects.requireNonNull(owner);
-		eventMap.values().removeIf(handler -> handler.removeOwner(owner));
+		for (var type : eventMap.keySet()) {
+			eventMap.computeIfPresent(type, (_, handler) -> handler.removeOwner(owner) ? null : handler);
+		}
 	}
 
 	/// Registers accessible [Subscribe] instance methods declared by the handler's
@@ -37,7 +39,7 @@ public final class EventBus {
 	}
 
 	/// Explicitly assigns an owner when registering outside a lifecycle callback.
-	public synchronized void registerHandler(Object owner, Object handler) {
+	public void registerHandler(Object owner, Object handler) {
 		Objects.requireNonNull(owner);
 		for (var method : handler.getClass().getDeclaredMethods()) {
 			var subscribe = method.getAnnotation(Subscribe.class);
@@ -61,15 +63,17 @@ public final class EventBus {
 			@SuppressWarnings("unchecked")
 			var eventClass = (Class<? extends Event>) eventType;
 
-			var eventHandler = eventMap.computeIfAbsent(eventClass, _ -> new EventHandler<>());
-
 			var lookup = MethodHandles.lookup();
 
 			try {
 				var handle = lookup.unreflect(method).bindTo(handler);
 
 				var registration = new EventRegistration(handle, subscribe.value(), owner);
-				eventHandler.register(registration);
+				eventMap.compute(eventClass, (_, existing) -> {
+					var subscribers = existing == null ? new EventHandler<>() : existing;
+					subscribers.register(registration);
+					return subscribers;
+				});
 			}
 			catch (IllegalAccessException e) {
 				throw new RuntimeException(e);
