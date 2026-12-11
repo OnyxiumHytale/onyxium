@@ -26,7 +26,7 @@ public class ConnectTest {
 	@Test
 	public void roundTripsEveryOptionalFieldCombination() {
 		for (var mask = 0; mask < 8; mask++) {
-			var packet = new Connect(0x1234ABCD, 987654, "0.6.0-pre.11", ClientType.GAME, "en-US",
+			var packet = new Connect(0x1234ABCD, 987654, "0.8.1", ClientType.GAME, "en-US",
 					(mask & 0x1) != 0 ? IDENTITY_TOKEN : null, (mask & 0x2) != 0 ? REFERRAL_DATA : null,
 					(mask & 0x4) != 0 ? REFERRAL_SOURCE : null);
 

@@ -5,7 +5,7 @@ package dev.onyxium.proxy.io.packet;
 /// CRCs are unsigned 32-bit values, represented as positive longs in the proxy API.
 public record ProtocolVersion(long crc, int buildNumber) {
 
-	public static final ProtocolVersion CURRENT = new ProtocolVersion(2982205573L, 251);
+	public static final ProtocolVersion CURRENT = new ProtocolVersion(2063586476L, 299);
 
 	public boolean matches(long clientCrc) {
 		return crc == clientCrc;

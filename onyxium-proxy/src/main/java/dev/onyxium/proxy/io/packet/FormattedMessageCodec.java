@@ -16,6 +16,8 @@ import dev.onyxium.proxy.util.NettyUtil;
 /// limits are proxy resource limits, applied before allocations or recursive calls.
 public final class FormattedMessageCodec {
 
+	static final int HEADER_SIZE = 40;
+
 	private static final int MAX_STRING_BYTES = 4_096_000;
 
 	private static final int MAX_DEPTH = 32;
@@ -105,7 +107,7 @@ public final class FormattedMessageCodec {
 		var raw = field(buf, flags, 32, offsets[0], heap, FormattedMessageCodec::string);
 		var key = field(buf, flags, 64, offsets[1], heap, FormattedMessageCodec::string);
 		var children = field(buf, flags, 128, offsets[2], heap, bytes -> {
-			var size = readCount(bytes, 40);
+			var size = readCount(bytes, HEADER_SIZE);
 			var result = new ArrayList<FormattedMessage>(size);
 			for (var i = 0; i < size; i++)
 				result.add(read(bytes, depth + 1));
@@ -121,7 +123,7 @@ public final class FormattedMessageCodec {
 			return result;
 		});
 		var messageParams = field(buf, flags, 512, offsets[4], heap, bytes -> {
-			var size = readCount(bytes, 41);
+			var size = readCount(bytes, 1 + HEADER_SIZE);
 			var result = new LinkedHashMap<String, FormattedMessage>();
 			for (var i = 0; i < size; i++) {
 				if (result.put(string(bytes), read(bytes, depth + 1)) != null)

@@ -1,0 +1,98 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+
+version: '3'
+
+vars:
+  GRADLE: '{{if eq OS "windows"}}./gradlew.bat{{else}}./gradlew{{end}}'
+
+  VERSION:
+    sh: sed -n 's/^version=//p' gradle.properties
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  build:
+    desc: Build all modules and run Spotless checks and tests
+    cmds:
+      - '{{.GRADLE}} build'
+
+  build:proxy:
+    desc: Package the runnable proxy with its dependencies
+    cmds:
+      - '{{.GRADLE}} :onyxium-proxy:shadowJar'
+
+  build:example:
+    desc: Package the example proxy plugin
+    cmds:
+      - '{{.GRADLE}} :onyxium-example-plugin:jar'
+
+  build:backend:
+    desc: Package the Hytale forwarding plugin
+    cmds:
+      - '{{.GRADLE}} :onyxium-backend:jar'
+
+  install:
+    desc: Build and install all three jars under run/
+    cmds:
+      - task: install:proxy
+      - task: install:backend
+
+  run:proxy:
+    desc: Build and start the proxy with the example plugin
+    aliases: [run:example]
+    interactive: true
+    dir: run/proxy
+    deps: [install:proxy]
+    cmds:
+      - java -jar onyxium-proxy.jar {{.CLI_ARGS}}
+
+  install:proxy:
+    internal: true
+    cmds:
+      - '{{.GRADLE}} :onyxium-proxy:shadowJar :onyxium-example-plugin:jar'
+      - mkdir -p run/proxy/plugins
+      - cp "onyxium-proxy/build/libs/onyxium-proxy-{{.VERSION}}.jar" run/proxy/onyxium-proxy.jar
+      - cp "onyxium-example-plugin/build/libs/onyxium-example-plugin-{{.VERSION}}.jar" run/proxy/plugins/onyxium-example-plugin.jar
+
+  run:backend:
+    desc: Build the forwarding plugin and start the local Hytale server
+    interactive: true
+    dir: run/backend
+    deps: [install:backend]
+    preconditions:
+      - sh: test -f HytaleServer.jar && test -f Assets.zip
+        msg: Place HytaleServer.jar and Assets.zip from the matching Hytale release in run/backend/.
+    cmds:
+      - >-
+        java -Xms512m -Xmx4g --enable-native-access=ALL-UNNAMED -jar HytaleServer.jar
+        --assets Assets.zip --bind 127.0.0.1:5521 --auth-mode offline --disable-sentry {{.CLI_ARGS}}
+
+  install:backend:
+    internal: true
+    cmds:
+      - task: build:backend
+      - mkdir -p run/backend/mods
+      - cp "onyxium-backend/build/libs/onyxium-backend-{{.VERSION}}.jar" run/backend/mods/onyxium-backend.jar
+
+  format:
+    desc: Apply Spotless formatting
+    cmds:
+      - '{{.GRADLE}} spotlessApply'
+
+  lint:
+    desc: Check formatting and imports
+    cmds:
+      - '{{.GRADLE}} lint'
+
+  test:
+    desc: Run the test suite
+    cmds:
+      - '{{.GRADLE}} test'
+
+  clean:
+    desc: Remove build outputs and keep the local run directories
+    cmds:
+      - '{{.GRADLE}} clean'

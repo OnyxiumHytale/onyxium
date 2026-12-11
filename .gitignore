@@ -4,6 +4,9 @@
 # Ignore Gradle build output directory
 build
 
+# Java IDE output in each module
+/onyxium-*/bin/
+
 # Ignore Kotlin plugin data
 .kotlin
 

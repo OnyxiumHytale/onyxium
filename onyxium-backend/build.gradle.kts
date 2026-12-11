@@ -5,7 +5,7 @@ plugins {
 }
 
 repositories {
-    maven("https://maven.hytale.com/pre-release")
+    maven("https://maven.hytale.com/release")
 }
 
 dependencies {

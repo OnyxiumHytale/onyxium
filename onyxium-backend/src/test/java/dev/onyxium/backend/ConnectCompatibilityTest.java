@@ -57,8 +57,8 @@ public class ConnectCompatibilityTest {
 		var identityToken = (optionalFields & 1) != 0 ? "a".repeat(8192) : null;
 		var referralData = (optionalFields & 2) != 0 ? new byte[4096] : null;
 		var referralSource = (optionalFields & 4) != 0 ? new HostAddress("source.example", (short) 5520) : null;
-		var packet = new dev.onyxium.proxy.io.packet.auth.Connect(crc, ProtocolVersion.CURRENT.buildNumber(),
-				"0.7.0-pre.5.1", ClientType.GAME, language, identityToken, referralData, referralSource);
+		var packet = new dev.onyxium.proxy.io.packet.auth.Connect(crc, ProtocolVersion.CURRENT.buildNumber(), "0.8.1",
+				ClientType.GAME, language, identityToken, referralData, referralSource);
 		var hytale = new Connect((int) crc, packet.protocolBuildNumber(), packet.clientVersion(),
 				com.hypixel.hytale.protocol.packets.connection.ClientType.Game, identityToken, language, referralData,
 				referralSource == null ? null
