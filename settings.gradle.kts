@@ -16,5 +16,6 @@ include(
     "onyxium-forwarding",
     "onyxium-api",
     "onyxium-eventbus",
+    "onyxium-permissions",
     "onyxium-example-plugin"
 )

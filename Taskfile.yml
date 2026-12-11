@@ -29,19 +29,24 @@ tasks:
     cmds:
       - '{{.GRADLE}} :onyxium-example-plugin:jar'
 
+  build:permissions:
+    desc: Package the proxy permissions plugin
+    cmds:
+      - '{{.GRADLE}} :onyxium-permissions:jar'
+
   build:backend:
     desc: Package the Hytale forwarding plugin
     cmds:
       - '{{.GRADLE}} :onyxium-backend:jar'
 
   install:
-    desc: Build and install all three jars under run/
+    desc: Build and install all four jars under run/
     cmds:
       - task: install:proxy
       - task: install:backend
 
   run:proxy:
-    desc: Build and start the proxy with the example plugin
+    desc: Build and start the proxy with the example and permissions plugins
     aliases: [run:example]
     interactive: true
     dir: run/proxy
@@ -52,10 +57,11 @@ tasks:
   install:proxy:
     internal: true
     cmds:
-      - '{{.GRADLE}} :onyxium-proxy:shadowJar :onyxium-example-plugin:jar'
+      - '{{.GRADLE}} :onyxium-proxy:shadowJar :onyxium-example-plugin:jar :onyxium-permissions:jar'
       - mkdir -p run/proxy/plugins
       - cp "onyxium-proxy/build/libs/onyxium-proxy-{{.VERSION}}.jar" run/proxy/onyxium-proxy.jar
       - cp "onyxium-example-plugin/build/libs/onyxium-example-plugin-{{.VERSION}}.jar" run/proxy/plugins/onyxium-example-plugin.jar
+      - cp "onyxium-permissions/build/libs/onyxium-permissions-{{.VERSION}}.jar" run/proxy/plugins/onyxium-permissions.jar
 
   run:backend:
     desc: Build the forwarding plugin and start the local Hytale server
