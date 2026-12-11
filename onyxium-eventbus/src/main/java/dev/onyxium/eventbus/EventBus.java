@@ -1,25 +1,44 @@
 package dev.onyxium.eventbus;
 
 import java.lang.invoke.MethodHandles;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 /// Dispatches events synchronously to subscribers for their exact runtime class.
-/// Higher priorities run first. Registration must not run concurrently with
-/// registration or posting.
+/// Higher priorities run first. Dispatch uses a snapshot of the subscribers.
 public final class EventBus {
 
-	private final Map<Class<? extends Event>, EventHandler<? extends Event>> eventMap = new HashMap<>();
+	private final Map<Class<? extends Event>, EventHandler<? extends Event>> eventMap = new ConcurrentHashMap<>();
+
+	private final ScopedValue<Object> currentOwner = ScopedValue.newInstance();
+
+	/// Associates listeners registered during a lifecycle callback with its owner.
+	public void withOwner(Object owner, Runnable callback) {
+		ScopedValue.where(currentOwner, Objects.requireNonNull(owner)).run(callback);
+	}
+
+	/// Removes all subscriptions belonging to this owner by identity.
+	public synchronized void unregister(Object owner) {
+		Objects.requireNonNull(owner);
+		eventMap.values().removeIf(handler -> handler.removeOwner(owner));
+	}
 
 	/// Registers accessible [Subscribe] instance methods declared by the handler's
 	/// class. Each method must accept exactly one [Event] parameter; inherited
 	/// methods are ignored. Registering the same handler again adds duplicate
-	/// subscriptions.
+	/// subscriptions. Outside an owner scope the handler owns its subscriptions.
 	///
 	/// @param handler the object containing subscriber methods
 	/// @throws IllegalArgumentException if a subscriber has an invalid signature
 	/// @throws RuntimeException if a subscriber method cannot be accessed
 	public void registerHandler(Object handler) {
+		registerHandler(currentOwner.orElse(handler), handler);
+	}
+
+	/// Explicitly assigns an owner when registering outside a lifecycle callback.
+	public synchronized void registerHandler(Object owner, Object handler) {
+		Objects.requireNonNull(owner);
 		for (var method : handler.getClass().getDeclaredMethods()) {
 			var subscribe = method.getAnnotation(Subscribe.class);
 
@@ -49,7 +68,7 @@ public final class EventBus {
 			try {
 				var handle = lookup.unreflect(method).bindTo(handler);
 
-				var registration = new EventRegistration(handle, subscribe.value());
+				var registration = new EventRegistration(handle, subscribe.value(), owner);
 				eventHandler.register(registration);
 			}
 			catch (IllegalAccessException e) {

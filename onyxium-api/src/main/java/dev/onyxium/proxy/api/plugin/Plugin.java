@@ -14,7 +14,10 @@ import dev.onyxium.proxy.api.ProxyServer;
 /// the callbacks directly does not update the manager's state or check dependencies.
 ///
 /// Callbacks run synchronously on the caller's thread. They may query the plugin
-/// service, but cannot initiate another lifecycle transition. The proxy removes commands
+/// service, but cannot initiate another lifecycle transition. Event listeners registered
+/// during these callbacks belong to this plugin and are removed after disable. For
+/// listeners registered elsewhere, pass this plugin as the first argument to
+/// `registerHandler(this, listener)`. The proxy also removes commands
 /// and permission providers registered with the plugin as owner after [#disable()].
 /// Release other resources and registrations in that callback.
 public abstract class Plugin {

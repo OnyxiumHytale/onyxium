@@ -317,6 +317,11 @@ public final class PluginManager implements PluginService, Lifecycle {
 			invoke(registration, registration.plugin::disable);
 		}
 		finally {
+			var events = proxy.eventBus();
+			if (events != null) {
+				events.unregister(registration.plugin);
+			}
+
 			var commands = proxy.commandDispatcher();
 			var permissions = proxy.permissionService();
 
@@ -340,7 +345,13 @@ public final class PluginManager implements PluginService, Lifecycle {
 			thread.setContextClassLoader(registration.classLoader);
 		}
 		try {
-			callback.run();
+			var events = proxy.eventBus();
+			if (events == null) {
+				callback.run();
+			}
+			else {
+				events.withOwner(registration.plugin, callback);
+			}
 		}
 		finally {
 			thread.setContextClassLoader(previous);

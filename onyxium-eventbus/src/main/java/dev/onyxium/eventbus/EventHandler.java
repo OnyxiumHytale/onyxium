@@ -11,10 +11,9 @@ public final class EventHandler<T extends Event> {
 	private volatile EventRegistration[] registrations = new EventRegistration[0];
 
 	/// Adds a subscriber, preserving registration order for equal priorities.
-	/// Calls to this method must not run concurrently.
 	///
 	/// @param eventRegistration the subscriber to add
-	public void register(EventRegistration eventRegistration) {
+	public synchronized void register(EventRegistration eventRegistration) {
 		var current = registrations;
 
 		var updated = Arrays.copyOf(current, current.length + 1);
@@ -23,6 +22,14 @@ public final class EventHandler<T extends Event> {
 		Arrays.sort(updated, Comparator.comparingInt(EventRegistration::priority).reversed());
 
 		registrations = updated;
+	}
+
+	/// Existing dispatches can finish using their snapshot.
+	synchronized boolean removeOwner(Object owner) {
+		registrations = Arrays.stream(registrations)
+			.filter(registration -> registration.owner() != owner)
+			.toArray(EventRegistration[]::new);
+		return registrations.length == 0;
 	}
 
 	/// Invokes a snapshot of the registered subscribers on the calling thread.
