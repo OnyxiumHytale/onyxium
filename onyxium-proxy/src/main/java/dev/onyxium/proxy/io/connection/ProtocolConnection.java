@@ -20,6 +20,10 @@ public interface ProtocolConnection {
 
 	boolean active();
 
+	/// Runs one plugin callback off the network thread. Resume on the event loop
+	/// only if the same packet handler is still active.
+	void runPlugin(Runnable callback, Runnable resume);
+
 	void write(Packet packet);
 
 	void setPacketHandler(GenericPacketHandler handler);

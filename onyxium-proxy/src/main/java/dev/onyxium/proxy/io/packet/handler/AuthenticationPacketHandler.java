@@ -34,7 +34,7 @@ public final class AuthenticationPacketHandler extends GenericPacketHandler {
 
 	private enum State {
 
-		REQUESTING_GRANT, AWAITING_TOKEN, VALIDATING_TOKEN, AWAITING_PASSWORD, COMPLETE, CLOSED
+		REQUESTING_GRANT, AWAITING_TOKEN, VALIDATING_TOKEN, AWAITING_PASSWORD, CHECKING_LOGIN, COMPLETE, CLOSED
 
 	}
 
@@ -135,16 +135,18 @@ public final class AuthenticationPacketHandler extends GenericPacketHandler {
 		}
 		var player = new ProxyPlayer(connection, identity, connect, login.proxy().permissionService());
 
-		var loginEvent = new PostLoginEvent(player);
-		login.proxy().eventBus().postEvent(loginEvent);
-		if (loginEvent.isCancelled()) {
-			connection.disconnect(loginEvent.getCancelledMessage(), DisconnectErrorCode.AUTH_FAILED);
-			return;
-		}
-		if (!connection.active()) {
-			return;
-		}
+		state = State.CHECKING_LOGIN;
+		var event = new PostLoginEvent(player);
+		connection.runPlugin(() -> login.proxy().eventBus().postEvent(event), () -> {
+			if (event.isCancelled()) {
+				connection.disconnect(event.getCancelledMessage(), DisconnectErrorCode.AUTH_FAILED);
+				return;
+			}
+			register(player);
+		});
+	}
 
+	private void register(ProxyPlayer player) {
 		if (!login.players().register(player)) {
 			connection.disconnect(FormattedMessage.text("You are already connected to this proxy."),
 					DisconnectErrorCode.AUTH_FAILED);

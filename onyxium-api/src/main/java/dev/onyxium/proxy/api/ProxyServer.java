@@ -18,14 +18,16 @@ public interface ProxyServer {
 	/// @return the network manager
 	NetworkManager networkManager();
 
-	/// Returns the shared event bus for the proxy
+	/// Login events run on virtual threads. Each login waits for its listeners,
+	/// while other connections can run listeners concurrently.
 	///
 	/// @return the proxy's event bus
 	EventBus eventBus();
 
 	/// The shared command dispatcher. Plugins should call `registerHandler(this, handler)`
 	/// in their enable callback so the proxy removes their commands after disable.
-	/// Dispatch runs on the calling thread.
+	/// Direct dispatch runs on the calling thread. The proxy runs incoming player
+	/// commands on virtual threads, in order per player.
 	CommandDispatcher commandDispatcher();
 
 	/// Returns the instance of [dev.onyxium.proxy.api.command.CommandSource] responsible for console command handling.

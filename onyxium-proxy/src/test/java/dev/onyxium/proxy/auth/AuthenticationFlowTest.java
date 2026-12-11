@@ -244,6 +244,7 @@ public class AuthenticationFlowTest {
 
 	@Subscribe
 	public void onPreLogin(PreLoginEvent event) {
+		assertTrue(Thread.currentThread().isVirtual());
 		preLoginEvent.complete(event);
 	}
 
@@ -253,6 +254,7 @@ public class AuthenticationFlowTest {
 			postLoginEvent.completeExceptionally(new AssertionError("Post-login event fired out of order"));
 			return;
 		}
+		assertTrue(Thread.currentThread().isVirtual());
 		postLoginEvent.complete(event);
 	}
 

@@ -8,6 +8,7 @@ import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
 import java.util.Base64;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -23,6 +24,8 @@ import io.netty.util.concurrent.EventExecutor;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.io.packet.FormattedMessageCodec;
@@ -33,6 +36,8 @@ import dev.onyxium.proxy.io.packet.handler.GenericPacketHandler;
 
 @ApiStatus.Internal
 public final class HytaleProtocolConnection implements ProtocolConnection {
+
+	private static final Logger LOGGER = LoggerFactory.getLogger(HytaleProtocolConnection.class);
 
 	private static final AttributeKey<HytaleProtocolConnection> ATTRIBUTE = AttributeKey
 		.valueOf(HytaleProtocolConnection.class, "connection");
@@ -52,6 +57,8 @@ public final class HytaleProtocolConnection implements ProtocolConnection {
 	private QuicStreamChannel gameStream;
 
 	private GenericPacketHandler packetHandler;
+
+	private Thread pluginThread;
 
 	private volatile boolean closing;
 
@@ -176,11 +183,36 @@ public final class HytaleProtocolConnection implements ProtocolConnection {
 		if (!active()) {
 			return;
 		}
-		if (packetHandler != null) {
-			packetHandler.deactivated();
-		}
+		deactivateHandler();
 		packetHandler = handler;
 		handler.activated();
+	}
+
+	@Override
+	public void runPlugin(Runnable callback, Runnable resume) {
+		requireEventLoop();
+		if (pluginThread != null) {
+			throw new IllegalStateException("A plugin callback is already running");
+		}
+		var handler = packetHandler;
+		CompletableFuture.runAsync(callback, task -> pluginThread = Thread.startVirtualThread(task))
+			.whenCompleteAsync((_, failure) -> {
+				if (!active() || handler != packetHandler) {
+					return;
+				}
+				pluginThread = null;
+				if (failure == null) {
+					try {
+						resume.run();
+						return;
+					}
+					catch (RuntimeException exception) {
+						failure = exception;
+					}
+				}
+				LOGGER.warn("Could not complete plugin callback for {}", handler.getClass().getSimpleName(), failure);
+				disconnect(FormattedMessage.text("Plugin callback failed."), DisconnectErrorCode.NO_ERROR);
+			}, eventLoop());
 	}
 
 	@Override
@@ -256,6 +288,10 @@ public final class HytaleProtocolConnection implements ProtocolConnection {
 	}
 
 	private void deactivateHandler() {
+		if (pluginThread != null) {
+			pluginThread.interrupt();
+			pluginThread = null;
+		}
 		var previous = packetHandler;
 		packetHandler = null;
 		if (previous != null) {

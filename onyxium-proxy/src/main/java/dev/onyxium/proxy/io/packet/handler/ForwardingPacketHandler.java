@@ -12,6 +12,10 @@ import dev.onyxium.proxy.player.ProxyPlayer;
 
 public class ForwardingPacketHandler extends GenericPacketHandler {
 
+	private static final int MAX_PENDING_COMMANDS = 32;
+
+	private final Queue<String> pendingCommands = new ArrayDeque<>();
+
 	ProxyPlayer player;
 
 	CommandDispatcher commands;
@@ -31,15 +35,31 @@ public class ForwardingPacketHandler extends GenericPacketHandler {
 
 	@Override
 	protected void handle(Packet forwarded) {
-		if (forwarded instanceof ChatMessage chat && isCommand(chat.message())) {
-			var handled = commands.dispatch(player, chat.message());
-			if (handled) {
+		if (forwarded instanceof ChatMessage chat && isCommand(chat.message()) && commands.hasCommand(chat.message())) {
+			if (pendingCommands.size() >= MAX_PENDING_COMMANDS) {
+				player.sendMessage("Too many pending commands.");
 				return;
 			}
+			pendingCommands.add(chat.message());
+			if (pendingCommands.size() == 1) {
+				dispatchNext();
+			}
+			return;
 		}
 
 		game.writeAndFlush(forwarded).addListener(this::writeComplete);
 		((HytaleProtocolConnection) connection).readEnabled(game.isWritable());
+	}
+
+	/// Only queue proxy commands. A slow plugin must not stall gameplay or other players.
+	private void dispatchNext() {
+		var command = pendingCommands.element();
+		connection.runPlugin(() -> commands.dispatch(player, command), () -> {
+			pendingCommands.remove();
+			if (!pendingCommands.isEmpty()) {
+				dispatchNext();
+			}
+		});
 	}
 
 	static boolean isCommand(String message) {

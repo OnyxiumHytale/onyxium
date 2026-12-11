@@ -454,6 +454,7 @@ public class ForwardingIntegrationTest {
 
 		@Command(name = "probe player")
 		public void player(Player source, int amount) {
+			assertTrue(Thread.currentThread().isVirtual());
 			source.sendMessage("%s: %d".formatted(source.username(), amount));
 		}
 

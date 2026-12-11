@@ -469,6 +469,14 @@ public class LoginHandlerTest {
 		}
 
 		@Override
+		public void runPlugin(Runnable callback, Runnable resume) {
+			callback.run();
+			if (active) {
+				resume.run();
+			}
+		}
+
+		@Override
 		public void write(Packet packet) {
 			if (active) {
 				writes.add(packet);

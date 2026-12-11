@@ -93,6 +93,12 @@ public final class CommandDispatcher {
 		return tree.commands().stream().map(RegisteredCommand::definition).toList();
 	}
 
+	/// Checks only the root or alias, without invoking permission providers or converters.
+	/// A recognised command belongs to the proxy even if a plugin disables before dispatch.
+	public boolean hasCommand(String command) {
+		return tree.roots().containsKey(new CommandInput(command).literal().toLowerCase(Locale.ROOT));
+	}
+
 	/// Processes command input on the calling thread. A leading `/` is optional.
 	///
 	/// Returns `false` when the first word matches no registered command or alias, so the host can forward it.

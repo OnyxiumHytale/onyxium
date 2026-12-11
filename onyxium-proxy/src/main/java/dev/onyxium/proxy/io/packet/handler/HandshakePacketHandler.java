@@ -17,6 +17,8 @@ public final class HandshakePacketHandler extends GenericPacketHandler {
 
 	private final LoginContext login;
 
+	private boolean checkingLogin;
+
 	public HandshakePacketHandler(ProtocolConnection connection, LoginContext login) {
 		super(connection);
 		this.login = login;
@@ -29,7 +31,7 @@ public final class HandshakePacketHandler extends GenericPacketHandler {
 
 	@Override
 	protected void handle(Packet packet) {
-		if (!(packet instanceof Connect connect)) {
+		if (checkingLogin || !(packet instanceof Connect connect)) {
 			unexpected(packet);
 			return;
 		}
@@ -54,16 +56,15 @@ public final class HandshakePacketHandler extends GenericPacketHandler {
 					DisconnectErrorCode.AUTH_FAILED);
 			return;
 		}
+		checkingLogin = true;
 		var event = preLoginEvent(connect);
-		login.proxy().eventBus().postEvent(event);
-		if (event.isCancelled()) {
-			connection.disconnect(event.getCancelledMessage(), DisconnectErrorCode.AUTH_FAILED);
-			return;
-		}
-		if (!connection.active()) {
-			return;
-		}
-		connection.setPacketHandler(new AuthenticationPacketHandler(connection, login, connect));
+		connection.runPlugin(() -> login.proxy().eventBus().postEvent(event), () -> {
+			if (event.isCancelled()) {
+				connection.disconnect(event.getCancelledMessage(), DisconnectErrorCode.AUTH_FAILED);
+				return;
+			}
+			connection.setPacketHandler(new AuthenticationPacketHandler(connection, login, connect));
+		});
 	}
 
 	private PreLoginEvent preLoginEvent(Connect connect) {
