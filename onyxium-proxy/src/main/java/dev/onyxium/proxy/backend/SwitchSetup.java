@@ -26,8 +26,6 @@ final class SwitchSetup {
 
 	static final UnknownPacket FINALIZE = frame(33);
 
-	static final UnknownPacket RESET_UI = frame(231);
-
 	private boolean requested;
 
 	private boolean finalized;

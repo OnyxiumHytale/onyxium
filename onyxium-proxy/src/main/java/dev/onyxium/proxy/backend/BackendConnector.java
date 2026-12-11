@@ -175,7 +175,8 @@ public final class BackendConnector {
 			if (worlds != null)
 				worlds.reset();
 			previous.close();
-			client.write(SwitchSetup.RESET_UI);
+			// A world change keeps the client's interaction hints. The new backend
+			// sends its own HUD visibility when it adds the player to the world.
 			client.write(join);
 			current.activate();
 		}
