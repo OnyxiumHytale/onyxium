@@ -64,7 +64,7 @@ tasks:
       - cp "onyxium-permissions/build/libs/onyxium-permissions-{{.VERSION}}.jar" run/proxy/plugins/onyxium-permissions.jar
 
   run:backend:
-    desc: Build the forwarding plugin and start the local Hytale server
+    desc: Start the lobby on 127.0.0.1:5521
     interactive: true
     dir: run/backend
     deps: [install:backend]
@@ -75,6 +75,27 @@ tasks:
       - >-
         java -Xms512m -Xmx4g --enable-native-access=ALL-UNNAMED -jar HytaleServer.jar
         --assets Assets.zip --bind 127.0.0.1:5521 --auth-mode offline --disable-sentry {{.CLI_ARGS}}
+
+  run:survival:
+    desc: Start the switching test backend on 127.0.0.1:5522 using the lobby's server and assets
+    interactive: true
+    dir: run/survival
+    deps: [install:survival]
+    cmds:
+      - >-
+        java -Xms512m -Xmx3g --enable-native-access=ALL-UNNAMED -jar ../backend/HytaleServer.jar
+        --assets ../backend/Assets.zip --bind 127.0.0.1:5522 --auth-mode offline --disable-sentry {{.CLI_ARGS}}
+
+  install:survival:
+    internal: true
+    preconditions:
+      - sh: test -f run/backend/HytaleServer.jar && test -f run/backend/Assets.zip && test -f run/backend/mods/Onyxium_ProxyBackend/config.json
+        msg: Set up the lobby and its forwarding secret first.
+    cmds:
+      - task: build:backend
+      - mkdir -p run/survival/mods/Onyxium_ProxyBackend
+      - cp "onyxium-backend/build/libs/onyxium-backend-{{.VERSION}}.jar" run/survival/mods/onyxium-backend.jar
+      - test -f run/survival/mods/Onyxium_ProxyBackend/config.json || cp run/backend/mods/Onyxium_ProxyBackend/config.json run/survival/mods/Onyxium_ProxyBackend/config.json
 
   install:backend:
     internal: true
