@@ -3,6 +3,7 @@ package dev.onyxium.proxy.api.player;
 import module java.base;
 import org.jetbrains.annotations.NotNull;
 
+import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.command.CommandSource;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 
@@ -23,6 +24,9 @@ public interface Player extends CommandSource {
 	///
 	/// @return the address of the client's connection to the proxy
 	SocketAddress remoteAddress();
+
+	/// The backend that acknowledged forwarding. Empty during login and after disconnect.
+	Optional<BackendServer> currentBackend();
 
 	/// Returns whether the client's connection is currently active.
 	///

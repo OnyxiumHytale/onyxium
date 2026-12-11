@@ -49,6 +49,7 @@ import org.junit.Test;
 
 import dev.onyxium.forwarding.ForwardingToken;
 import dev.onyxium.proxy.OnyxiumProxy;
+import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.command.Command;
 import dev.onyxium.proxy.api.command.ConsoleSource;
 import dev.onyxium.proxy.api.message.FormattedMessage;
@@ -240,6 +241,7 @@ public class ForwardingIntegrationTest {
 		assertTrue(received.poll(10, TimeUnit.SECONDS) instanceof ServerAuthToken);
 		assertTrue(received.poll(10, TimeUnit.SECONDS) instanceof UnknownPacket);
 		verified.get(10, TimeUnit.SECONDS);
+		assertEquals("lobby", server.player(profile.uniqueId()).orElseThrow().currentBackend().orElseThrow().name());
 		assertTrue(rejectedUpstream.get(10, TimeUnit.SECONDS).closeFuture().await(10, TimeUnit.SECONDS));
 		game.writeAndFlush(new UnknownPacket(frame(1001, new byte[] { 4, 2 }))).sync();
 		assertArrayEquals(frame(1001, new byte[] { 4, 2 }),
@@ -331,7 +333,7 @@ public class ForwardingIntegrationTest {
 			.bind(new InetSocketAddress("127.0.0.1", 0))
 			.sync()
 			.channel();
-		var backends = new ArrayList<BackendConfiguration>();
+		var backends = new ArrayList<BackendServer>();
 		if (fallback) {
 			var rejectingCodec = new QuicServerCodecBuilder().sslContext(serverSsl)
 				.tokenHandler(InsecureQuicTokenHandler.INSTANCE)
@@ -353,10 +355,10 @@ public class ForwardingIntegrationTest {
 				.bind(new InetSocketAddress("127.0.0.1", 0))
 				.sync()
 				.channel();
-			backends.add(new BackendConfiguration((InetSocketAddress) rejectingBackendSocket.localAddress(), tokens));
+			backends.add(new BackendServer("first", (InetSocketAddress) rejectingBackendSocket.localAddress()));
 		}
-		backends.add(new BackendConfiguration((InetSocketAddress) backendSocket.localAddress(), tokens));
-		var connector = new BackendConnector(backends);
+		backends.add(new BackendServer("lobby", (InetSocketAddress) backendSocket.localAddress()));
+		var connector = new BackendConnector(backends, tokens);
 		proxy = new NettyNetworkManager(new InetSocketAddress("127.0.0.1", 0), new AuthenticationService() {
 			@Override
 			public CompletionStage<Grant> requestGrant(Connect connect) {

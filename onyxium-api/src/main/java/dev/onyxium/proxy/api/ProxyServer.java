@@ -3,6 +3,7 @@ package dev.onyxium.proxy.api;
 import module java.base;
 
 import dev.onyxium.eventbus.EventBus;
+import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.command.CommandDispatcher;
 import dev.onyxium.proxy.api.command.ConsoleSource;
 import dev.onyxium.proxy.api.network.NetworkManager;
@@ -41,6 +42,10 @@ public interface ProxyServer {
 	/// Concurrent callers wait for that cleanup to finish; repeated calls do not run it again.
 	/// Call from outside a network event loop, such as the console or a shutdown hook.
 	void shutdown();
+
+	/// All configured destinations by name, including those outside the login fallback list.
+	/// The map is read-only and remains stable until the proxy restarts.
+	Map<String, BackendServer> backends();
 
 	/// Returns an unmodifiable snapshot of the registered players.
 	///

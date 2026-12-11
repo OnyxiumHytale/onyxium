@@ -1,6 +1,7 @@
 package dev.onyxium.proxy.config;
 
 import java.net.InetSocketAddress;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,8 +16,7 @@ import eu.okaeri.validator.annotation.NotBlank;
 import eu.okaeri.validator.annotation.NotNull;
 import eu.okaeri.validator.annotation.Size;
 
-import dev.onyxium.forwarding.ForwardingToken;
-import dev.onyxium.proxy.backend.BackendConfiguration;
+import dev.onyxium.proxy.api.backend.BackendServer;
 
 @Header({ "Restart to apply changes.", "Environment placeholders: ${NAME} or ${NAME:default}." })
 public final class ProxyConfiguration extends OkaeriConfig {
@@ -43,11 +43,10 @@ public final class ProxyConfiguration extends OkaeriConfig {
 		return new InetSocketAddress(listener.host, listener.port);
 	}
 
-	public List<BackendConfiguration> initialBackends() {
-		var tokens = new ForwardingToken(forwarding.secret);
-		return initialServers.stream()
-			.map(name -> new BackendConfiguration(backends.get(name).address(), tokens))
-			.toList();
+	public Map<String, BackendServer> backendServers() {
+		var servers = new LinkedHashMap<String, BackendServer>();
+		backends.forEach((name, backend) -> servers.put(name, new BackendServer(name, backend.address())));
+		return Collections.unmodifiableMap(servers);
 	}
 
 	public String password() {

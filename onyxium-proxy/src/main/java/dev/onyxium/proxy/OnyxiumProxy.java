@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 
 import dev.onyxium.eventbus.EventBus;
 import dev.onyxium.proxy.api.ProxyServer;
+import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.command.CommandDispatcher;
 import dev.onyxium.proxy.api.network.NetworkManager;
 import dev.onyxium.proxy.api.permission.PermissionService;
@@ -77,6 +78,11 @@ public final class OnyxiumProxy implements ProxyServer, Lifecycle {
 	@Override
 	public PermissionService permissionService() {
 		return permissions;
+	}
+
+	@Override
+	public Map<String, BackendServer> backends() {
+		return networkManager.backends();
 	}
 
 	@Override

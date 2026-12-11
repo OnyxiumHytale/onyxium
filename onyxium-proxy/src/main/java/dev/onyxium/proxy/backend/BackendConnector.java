@@ -33,6 +33,7 @@ import org.slf4j.LoggerFactory;
 
 import dev.onyxium.forwarding.ForwardedIdentity;
 import dev.onyxium.forwarding.ForwardingToken;
+import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.command.CommandDispatcher;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.io.QuicTransportParameters;
@@ -54,20 +55,19 @@ public final class BackendConnector {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(BackendConnector.class);
 
-	private final List<BackendConfiguration> configurations;
+	private final List<BackendServer> servers;
+
+	private final ForwardingToken tokens;
 
 	private final QuicSslContext ssl;
 
 	private final String clientFingerprint;
 
-	public BackendConnector(BackendConfiguration configuration) throws GeneralSecurityException {
-		this(List.of(configuration));
-	}
-
-	public BackendConnector(List<BackendConfiguration> configurations) throws GeneralSecurityException {
-		if (configurations.isEmpty())
+	public BackendConnector(List<BackendServer> servers, ForwardingToken tokens) throws GeneralSecurityException {
+		this.tokens = Objects.requireNonNull(tokens);
+		if (servers.isEmpty())
 			throw new IllegalArgumentException("At least one initial backend is required");
-		this.configurations = List.copyOf(configurations);
+		this.servers = List.copyOf(servers);
 		var certificate = SelfSignedCertificate.generate("Onyxium Forwarding");
 		clientFingerprint = ForwardingToken.fingerprint(certificate.certificate());
 		ssl = QuicSslContextBuilder.forClient()
@@ -97,7 +97,7 @@ public final class BackendConnector {
 
 		private final int index;
 
-		private final BackendConfiguration configuration;
+		private final BackendServer server;
 
 		private Future<?> timeout;
 
@@ -122,7 +122,7 @@ public final class BackendConnector {
 			this.client = client;
 			this.commands = commands;
 			this.index = index;
-			configuration = configurations.get(index);
+			server = servers.get(index);
 		}
 
 		void connect() {
@@ -168,7 +168,7 @@ public final class BackendConnector {
 						protected void initChannel(QuicStreamChannel stream) {
 							serverStream(stream);
 						}
-					}).remoteAddress(configuration.address()).connect().addListener(connected -> {
+					}).remoteAddress(server.address()).connect().addListener(connected -> {
 						if (!connected.isSuccess()) {
 							fail("Could not connect to backend.");
 							return;
@@ -215,10 +215,10 @@ public final class BackendConnector {
 				var bytes = new byte[payload.readableBytes()];
 				payload.readBytes(bytes);
 				var serverCertificate = (X509Certificate) backend.sslEngine().getSession().getPeerCertificates()[0];
-				token = configuration.tokens()
-					.sign(new ForwardedIdentity(player.uuid(), player.username(), player.profile().skin(),
-							(InetSocketAddress) player.remoteAddress()), clientFingerprint,
-							ForwardingToken.fingerprint(serverCertificate), bytes, Instant.now());
+				token = tokens.sign(
+						new ForwardedIdentity(player.uuid(), player.username(), player.profile().skin(),
+								(InetSocketAddress) player.remoteAddress()),
+						clientFingerprint, ForwardingToken.fingerprint(serverCertificate), bytes, Instant.now());
 			}
 			finally {
 				payload.release();
@@ -285,8 +285,8 @@ public final class BackendConnector {
 		void fail(String message) {
 			if (closed)
 				return;
-			LOGGER.debug("Backend connection for {}: {}", player, message);
-			if (!ready && client.active() && index + 1 < configurations.size()) {
+			LOGGER.debug("Backend connection to {} for {}: {}", server.name(), player, message);
+			if (!ready && client.active() && index + 1 < servers.size()) {
 				var next = new Session(player, client, commands, index + 1);
 				next.pendingClientStreams.addAll(pendingClientStreams);
 				pendingClientStreams.clear();
@@ -302,6 +302,8 @@ public final class BackendConnector {
 		/// Also runs for late bind/connect completions so closing a client cannot leak a
 		/// newly opened upstream socket.
 		void close() {
+			if (!closed && ready)
+				player.currentBackend(null);
 			closed = true;
 			if (timeout != null)
 				timeout.cancel(false);
@@ -336,11 +338,12 @@ public final class BackendConnector {
 				}
 				if (!ready) {
 					if (!(packet instanceof AuthGrant grant) || token == null
-							|| !configuration.tokens().verifyAcknowledgement(token, grant.authorizationGrant())) {
+							|| !tokens.verifyAcknowledgement(token, grant.authorizationGrant())) {
 						fail("Backend did not accept Onyxium forwarding.");
 						return;
 					}
 					ready = true;
+					player.currentBackend(server);
 					context.pipeline().get(PacketDecoder.class).authenticated();
 					timeout.cancel(false);
 					client.setPacketHandler(new ForwardingPacketHandler(player, commands, game, Session.this::fail));
@@ -349,7 +352,7 @@ public final class BackendConnector {
 					pendingClientStreams.forEach(stream -> bridge(stream, backend));
 					pendingServerStreams.clear();
 					pendingClientStreams.clear();
-					LOGGER.info("Connected {} to backend {}", player, configuration.address());
+					LOGGER.info("Connected {} to backend {}", player, server);
 					return;
 				}
 				if (packet.id() == 0 || packet.id() >= 11 && packet.id() <= 17) {

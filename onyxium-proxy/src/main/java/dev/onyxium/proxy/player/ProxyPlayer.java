@@ -3,6 +3,7 @@ package dev.onyxium.proxy.player;
 import module java.base;
 import org.jetbrains.annotations.NotNull;
 
+import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.permission.PermissionService;
 import dev.onyxium.proxy.api.player.Player;
@@ -19,6 +20,8 @@ import dev.onyxium.proxy.io.packet.chat.ServerMessage;
 public final class ProxyPlayer implements Player {
 
 	private final PermissionService permissions;
+
+	private volatile BackendServer currentBackend;
 
 	private final ProtocolConnection connection;
 
@@ -61,6 +64,16 @@ public final class ProxyPlayer implements Player {
 	@Override
 	public @NotNull SocketAddress remoteAddress() {
 		return connection.remoteAddress();
+	}
+
+	@Override
+	public Optional<BackendServer> currentBackend() {
+		return active() ? Optional.ofNullable(currentBackend) : Optional.empty();
+	}
+
+	/// Only the upstream session on the connection's event loop updates this reference.
+	public void currentBackend(BackendServer backend) {
+		currentBackend = backend;
 	}
 
 	@Override

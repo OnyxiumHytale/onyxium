@@ -3,6 +3,7 @@ package dev.onyxium.proxy.io;
 import java.net.InetSocketAddress;
 import java.security.GeneralSecurityException;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -30,13 +31,14 @@ import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import dev.onyxium.forwarding.ForwardingToken;
 import dev.onyxium.proxy.api.ProxyServer;
+import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.network.NetworkInfo;
 import dev.onyxium.proxy.api.network.NetworkManager;
 import dev.onyxium.proxy.auth.AuthConfiguration;
 import dev.onyxium.proxy.auth.AuthenticationService;
 import dev.onyxium.proxy.auth.HytaleAuthenticationService;
-import dev.onyxium.proxy.backend.BackendConfiguration;
 import dev.onyxium.proxy.backend.BackendConnector;
 import dev.onyxium.proxy.config.ProxyConfiguration;
 import dev.onyxium.proxy.io.connection.QuicConnectionInitializer;
@@ -61,7 +63,11 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	private final AuthConfiguration authenticationConfiguration;
 
-	private final List<BackendConfiguration> backendConfigurations;
+	private final Map<String, BackendServer> backends;
+
+	private final List<BackendServer> initialBackends;
+
+	private final ForwardingToken tokens;
 
 	private final String password;
 
@@ -83,7 +89,9 @@ public final class NettyNetworkManager implements NetworkManager {
 		networkInfo = NetworkInfo.of(configuration.bindAddress());
 		this.authenticationConfiguration = Objects.requireNonNull(authenticationConfiguration,
 				"authenticationConfiguration");
-		backendConfigurations = configuration.initialBackends();
+		backends = configuration.backendServers();
+		initialBackends = configuration.initialServers.stream().map(backends::get).toList();
+		tokens = new ForwardingToken(configuration.forwarding.secret);
 		password = configuration.password();
 		providedAuthentication = null;
 		onAuthenticated = null;
@@ -94,9 +102,15 @@ public final class NettyNetworkManager implements NetworkManager {
 		this.networkInfo = NetworkInfo.of(Objects.requireNonNull(bindAddress, "bindAddress"));
 		this.providedAuthentication = Objects.requireNonNull(authentication, "authentication");
 		this.authenticationConfiguration = null;
-		this.backendConfigurations = List.of();
+		this.backends = Map.of();
+		this.initialBackends = List.of();
+		this.tokens = null;
 		this.password = password;
 		this.onAuthenticated = Objects.requireNonNull(onAuthenticated, "onAuthenticated");
+	}
+
+	public Map<String, BackendServer> backends() {
+		return backends;
 	}
 
 	public PlayerRegistry players() {
@@ -134,7 +148,7 @@ public final class NettyNetworkManager implements NetworkManager {
 			this.eventLoopGroup = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
 			this.connections = new DefaultChannelGroup(ImmediateEventExecutor.INSTANCE, true);
 			if (onAuthenticated == null)
-				backendConnector = new BackendConnector(backendConfigurations);
+				backendConnector = new BackendConnector(initialBackends, tokens);
 			this.channel = new Bootstrap().group(this.eventLoopGroup)
 				.channel(NioDatagramChannel.class)
 				.option(ChannelOption.SO_REUSEADDR, true)
