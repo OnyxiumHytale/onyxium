@@ -23,6 +23,8 @@ public final class ProxyPlayer implements Player {
 
 	private volatile BackendServer currentBackend;
 
+	private Consumer<BackendServer> switchRequest;
+
 	private final ProtocolConnection connection;
 
 	private final AuthenticatedProfile profile;
@@ -74,6 +76,19 @@ public final class ProxyPlayer implements Player {
 	/// Only the upstream session on the connection's event loop updates this reference.
 	public void currentBackend(BackendServer backend) {
 		currentBackend = backend;
+	}
+
+	/// The command runs on a virtual thread. Only touch the route on its QUIC event loop.
+	public void switchBackend(BackendServer target) {
+		connection.eventLoop().execute(() -> {
+			if (active() && switchRequest != null) {
+				switchRequest.accept(target);
+			}
+		});
+	}
+
+	public void onSwitchRequest(Consumer<BackendServer> handler) {
+		switchRequest = handler;
 	}
 
 	@Override

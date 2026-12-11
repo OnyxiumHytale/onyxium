@@ -42,15 +42,18 @@ import dev.onyxium.proxy.io.connection.HytaleProtocolConnection;
 import dev.onyxium.proxy.io.packet.Packet;
 import dev.onyxium.proxy.io.packet.PacketDecoder;
 import dev.onyxium.proxy.io.packet.PacketEncoder;
+import dev.onyxium.proxy.io.packet.UnknownPacket;
 import dev.onyxium.proxy.io.packet.auth.AuthGrant;
 import dev.onyxium.proxy.io.packet.auth.Connect;
 import dev.onyxium.proxy.io.packet.connection.ServerDisconnect;
 import dev.onyxium.proxy.io.packet.handler.AuthenticatedPacketHandler;
 import dev.onyxium.proxy.io.packet.handler.ForwardingPacketHandler;
+import dev.onyxium.proxy.io.packet.player.ClientReady;
 import dev.onyxium.proxy.player.ProxyPlayer;
 import dev.onyxium.proxy.util.SelfSignedCertificate;
 
-/// One upstream QUIC connection per authenticated player. Its UDP socket shares the downstream event loop.
+/// The client, its active backend and any replacement share one event loop.
+/// Only the active backend can forward traffic to the client.
 public final class BackendConnector {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(BackendConnector.class);
@@ -84,17 +87,115 @@ public final class BackendConnector {
 		}
 		if (!connection.eventLoop().inEventLoop())
 			throw new IllegalStateException("Not on connection event loop");
-		new Session(player, connection, commands, 0).connect();
+		new Route(player, connection, commands).start();
+	}
+
+	private final class Route {
+
+		final ProxyPlayer player;
+
+		final HytaleProtocolConnection client;
+
+		final CommandDispatcher commands;
+
+		Session current;
+
+		Session pending;
+
+		WorldStreams worlds;
+
+		Packet viewRadius;
+
+		boolean awaitingChunks;
+
+		Route(ProxyPlayer player, HytaleProtocolConnection client, CommandDispatcher commands) {
+			this.player = player;
+			this.client = client;
+			this.commands = commands;
+		}
+
+		void start() {
+			current = new Session(this, servers.getFirst(), 0);
+			client.onClose(() -> {
+				current.close();
+				if (pending != null)
+					pending.close();
+			});
+			client.auxiliaryStreams(stream -> current.clientStream(stream));
+			player.onSwitchRequest(this::switchTo);
+			current.connect();
+		}
+
+		void switchTo(BackendServer target) {
+			if (target.address().equals(current.server.address())) {
+				player.sendMessage("You are already on " + current.server.name() + ".");
+				return;
+			}
+			if (pending != null || !current.playing) {
+				player.sendMessage("A server connection is already in progress.");
+				return;
+			}
+			player.sendMessage("Connecting to " + target.name() + "...");
+			pending = new Session(this, target, -1);
+			pending.connect();
+		}
+
+		void forward(Packet packet) {
+			if (packet.id() == SwitchSetup.VIEW_RADIUS && packet instanceof UnknownPacket radius
+					&& radius.payloadSize() == Integer.BYTES)
+				viewRadius = packet;
+			// Input already in flight belongs to the previous world. ClientReady
+			// marks the boundary on the ordered client game stream.
+			if (awaitingChunks) {
+				if (!(packet instanceof ClientReady ready) || !ready.chunks())
+					return;
+				awaitingChunks = false;
+			}
+			if (!current.playing && packet instanceof ClientReady ready && ready.gameplay()) {
+				current.playing = true;
+				player.sendMessage("Connected to " + current.server.name() + ".");
+				LOGGER.info("{} ready on {}", player, current.server.name());
+			}
+			current.send(packet);
+			client.readEnabled(current.game.isWritable());
+		}
+
+		void bindWorldStream(QuicStreamChannel stream) {
+			if (worlds == null)
+				worlds = new WorldStreams(client.channel(), message -> current.fail(message));
+			worlds.bind(stream);
+		}
+
+		/// No client state is changed until the destination sends JoinWorld.
+		void handoff(Packet join) {
+			var previous = current;
+			awaitingChunks = true;
+			current = pending;
+			pending = null;
+			if (worlds != null)
+				worlds.reset();
+			previous.close();
+			client.write(SwitchSetup.RESET_UI);
+			client.write(join);
+			current.activate();
+		}
+
 	}
 
 	private final class Session {
+
+		private final Route route;
 
 		private final ProxyPlayer player;
 
 		private final HytaleProtocolConnection client;
 
-		CommandDispatcher commands;
+		private SwitchSetup setup;
 
+		private boolean playing;
+
+		/// Only initial login attempts participate in ordered fallback. An explicit
+		/// switch uses -1 and returns to the live session if setup fails.
 		private final int index;
 
 		private final BackendServer server;
@@ -117,17 +218,15 @@ public final class BackendConnector {
 
 		private boolean closed;
 
-		Session(ProxyPlayer player, HytaleProtocolConnection client, CommandDispatcher commands, int index) {
-			this.player = player;
-			this.client = client;
-			this.commands = commands;
+		Session(Route route, BackendServer server, int index) {
+			this.route = route;
+			this.player = route.player;
+			this.client = route.client;
 			this.index = index;
-			server = servers.get(index);
+			this.server = server;
 		}
 
 		void connect() {
-			client.onClose(this::close);
-			client.auxiliaryStreams(this::clientStream);
 			timeout = client.eventLoop().schedule(() -> fail("Backend connection timed out."), 15, TimeUnit.SECONDS);
 			var codec = new QuicClientCodecBuilder().sslContext(ssl)
 				.maxIdleTimeout(30, TimeUnit.SECONDS)
@@ -182,7 +281,7 @@ public final class BackendConnector {
 							@Override
 							protected void initChannel(QuicStreamChannel stream) {
 								var decoder = new PacketDecoder();
-								stream.pipeline().addLast(decoder, new PacketEncoder(), new BackendPackets(timeout));
+								stream.pipeline().addLast(decoder, new PacketEncoder(), new BackendPackets());
 							}
 						}).addListener(created -> {
 							if (!created.isSuccess()) {
@@ -207,8 +306,9 @@ public final class BackendConnector {
 
 		void sendConnect() throws Exception {
 			var unsigned = new Connect(player.protocolVersion().crc(), player.protocolVersion().buildNumber(),
-					player.clientVersion(), player.clientType(), player.language(), null, player.referralData(),
-					player.referralSource());
+					player.clientVersion(), player.clientType(), player.language(), null,
+					route.pending == this ? null : player.referralData(),
+					route.pending == this ? null : player.referralSource());
 			var payload = Unpooled.buffer();
 			try {
 				unsigned.serialize(payload);
@@ -232,6 +332,27 @@ public final class BackendConnector {
 				});
 		}
 
+		void send(Packet packet) {
+			game.writeAndFlush(packet).addListener(result -> {
+				if (!result.isSuccess())
+					fail("Backend write failed.");
+			});
+		}
+
+		void activate() {
+			timeout.cancel(false);
+			ready = true;
+			player.currentBackend(server);
+			client.onWritabilityChanged(() -> game.config().setAutoRead(client.gameStreamWritable()));
+			client.readEnabled(game.isWritable());
+			game.config().setAutoRead(client.gameStreamWritable());
+			pendingServerStreams.forEach(this::forwardStream);
+			pendingClientStreams.forEach(stream -> bridge(stream, backend));
+			pendingServerStreams.clear();
+			pendingClientStreams.clear();
+			LOGGER.info("Connected {} to backend {}", player, server);
+		}
+
 		void clientStream(QuicStreamChannel stream) {
 			stream.config().setAutoRead(false);
 			if (closed || stream.type() != QuicStreamType.BIDIRECTIONAL || pendingClientStreams.size() >= 4) {
@@ -251,11 +372,18 @@ public final class BackendConnector {
 				stream.close();
 			}
 			else if (ready) {
-				bridge(stream, client.channel());
+				forwardStream(stream);
 			}
 			else {
 				pendingServerStreams.add(stream);
 			}
+		}
+
+		void forwardStream(QuicStreamChannel stream) {
+			if (stream.type() == QuicStreamType.UNIDIRECTIONAL)
+				route.bindWorldStream(stream);
+			else
+				bridge(stream, client.channel());
 		}
 
 		void bridge(QuicStreamChannel source, QuicChannel destination) {
@@ -286,8 +414,15 @@ public final class BackendConnector {
 			if (closed)
 				return;
 			LOGGER.debug("Backend connection to {} for {}: {}", server.name(), player, message);
-			if (!ready && client.active() && index + 1 < servers.size()) {
-				var next = new Session(player, client, commands, index + 1);
+			if (route.pending == this) {
+				route.pending = null;
+				close();
+				player.sendMessage("Could not switch to " + server.name() + ". " + message);
+				return;
+			}
+			if (!ready && index >= 0 && client.active() && index + 1 < servers.size()) {
+				var next = new Session(route, servers.get(index + 1), index + 1);
+				route.current = next;
 				next.pendingClientStreams.addAll(pendingClientStreams);
 				pendingClientStreams.clear();
 				close();
@@ -302,7 +437,7 @@ public final class BackendConnector {
 		/// Also runs for late bind/connect completions so closing a client cannot leak a
 		/// newly opened upstream socket.
 		void close() {
-			if (!closed && ready)
+			if (!closed && ready && route.current == this)
 				player.currentBackend(null);
 			closed = true;
 			if (timeout != null)
@@ -319,21 +454,27 @@ public final class BackendConnector {
 
 		private final class BackendPackets extends SimpleChannelInboundHandler<Packet> {
 
-			private final Future<?> timeout;
-
-			BackendPackets(Future<?> timeout) {
-				this.timeout = timeout;
-			}
-
 			@Override
 			protected void channelRead0(ChannelHandlerContext context, Packet packet) {
-				if (closed)
+				if (closed || !client.active())
 					return;
 				if (packet instanceof ServerDisconnect(FormattedMessage reason, boolean crash)) {
+					if (route.pending == Session.this) {
+						fail(reason == null ? "Backend disconnected." : reason.plainText());
+						return;
+					}
 					close();
 					client.disconnect(
 							Objects.requireNonNullElse(reason, FormattedMessage.text("Backend disconnected.")),
 							crash ? DisconnectErrorCode.CRASH : DisconnectErrorCode.NO_ERROR);
+					return;
+				}
+				if (setup != null) {
+					var join = setup.accept(packet, route.viewRadius, Session.this::send);
+					if (join != null && !closed) {
+						setup = null;
+						route.handoff(join);
+					}
 					return;
 				}
 				if (!ready) {
@@ -342,17 +483,16 @@ public final class BackendConnector {
 						fail("Backend did not accept Onyxium forwarding.");
 						return;
 					}
-					ready = true;
-					player.currentBackend(server);
 					context.pipeline().get(PacketDecoder.class).authenticated();
-					timeout.cancel(false);
-					client.setPacketHandler(new ForwardingPacketHandler(player, commands, game, Session.this::fail));
-					client.onWritabilityChanged(() -> game.config().setAutoRead(client.gameStreamWritable()));
-					pendingServerStreams.forEach(stream -> bridge(stream, client.channel()));
-					pendingClientStreams.forEach(stream -> bridge(stream, backend));
-					pendingServerStreams.clear();
-					pendingClientStreams.clear();
-					LOGGER.info("Connected {} to backend {}", player, server);
+					if (route.pending == Session.this) {
+						setup = new SwitchSetup();
+						timeout.cancel(false);
+						timeout = client.eventLoop()
+							.schedule(() -> fail("Backend setup timed out."), 30, TimeUnit.SECONDS);
+						return;
+					}
+					client.setPacketHandler(new ForwardingPacketHandler(player, route.commands, route::forward));
+					activate();
 					return;
 				}
 				if (packet.id() == 0 || packet.id() >= 11 && packet.id() <= 17) {
@@ -365,7 +505,7 @@ public final class BackendConnector {
 
 			@Override
 			public void channelWritabilityChanged(ChannelHandlerContext context) {
-				if (ready)
+				if (!closed && ready)
 					client.readEnabled(context.channel().isWritable());
 				context.fireChannelWritabilityChanged();
 			}
@@ -385,6 +525,7 @@ public final class BackendConnector {
 
 			@Override
 			public void exceptionCaught(ChannelHandlerContext context, Throwable cause) {
+				LOGGER.debug("Backend packet error on {}", server.name(), cause);
 				fail("Invalid backend packet.");
 			}
 

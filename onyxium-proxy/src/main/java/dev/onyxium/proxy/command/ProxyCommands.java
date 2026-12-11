@@ -9,6 +9,7 @@ import dev.onyxium.proxy.api.command.ConsoleSource;
 import dev.onyxium.proxy.api.command.Greedy;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
+import dev.onyxium.proxy.player.ProxyPlayer;
 
 public final class ProxyCommands {
 
@@ -32,6 +33,17 @@ public final class ProxyCommands {
 				.collect(Collectors.joining(", "));
 
 		source.sendMessage("Online players (%d): %s".formatted(players.size(), names.isEmpty() ? "none" : names));
+	}
+
+	/// Experimental handoff between backends running the same asset set.
+	@Command(name = "onyxium server", permission = "onyxium.server", description = "Switch to a configured backend.")
+	public void server(ProxyPlayer player, String id) {
+		var target = proxy.backends().get(id);
+		if (target == null) {
+			player.sendMessage("Unknown server. Servers: " + String.join(", ", proxy.backends().keySet()));
+			return;
+		}
+		player.switchBackend(target);
 	}
 
 	@Command(name = "onyxium stop", permission = "onyxium.stop", description = "Shuts down the proxy")

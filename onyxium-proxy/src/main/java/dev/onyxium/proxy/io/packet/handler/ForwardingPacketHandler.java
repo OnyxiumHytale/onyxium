@@ -1,11 +1,8 @@
 package dev.onyxium.proxy.io.packet.handler;
 
-import io.netty.handler.codec.quic.QuicStreamChannel;
-import io.netty.util.concurrent.Future;
 import module java.base;
 
 import dev.onyxium.proxy.api.command.CommandDispatcher;
-import dev.onyxium.proxy.io.connection.HytaleProtocolConnection;
 import dev.onyxium.proxy.io.packet.Packet;
 import dev.onyxium.proxy.io.packet.chat.ChatMessage;
 import dev.onyxium.proxy.player.ProxyPlayer;
@@ -20,17 +17,13 @@ public class ForwardingPacketHandler extends GenericPacketHandler {
 
 	CommandDispatcher commands;
 
-	QuicStreamChannel game;
+	private final Consumer<Packet> forward;
 
-	Consumer<String> onFailure;
-
-	public ForwardingPacketHandler(ProxyPlayer player, CommandDispatcher commands, QuicStreamChannel game,
-			Consumer<String> onFailure) {
+	public ForwardingPacketHandler(ProxyPlayer player, CommandDispatcher commands, Consumer<Packet> forward) {
 		super(player.connection());
 		this.player = player;
 		this.commands = commands;
-		this.game = game;
-		this.onFailure = onFailure;
+		this.forward = forward;
 	}
 
 	@Override
@@ -47,8 +40,7 @@ public class ForwardingPacketHandler extends GenericPacketHandler {
 			return;
 		}
 
-		game.writeAndFlush(forwarded).addListener(this::writeComplete);
-		((HytaleProtocolConnection) connection).readEnabled(game.isWritable());
+		forward.accept(forwarded);
 	}
 
 	/// Only queue proxy commands. A slow plugin must not stall gameplay or other players.
@@ -64,12 +56,6 @@ public class ForwardingPacketHandler extends GenericPacketHandler {
 
 	static boolean isCommand(String message) {
 		return message != null && message.startsWith("/");
-	}
-
-	void writeComplete(Future<? super Void> result) {
-		if (!result.isSuccess()) {
-			onFailure.accept("Backend write failed.");
-		}
 	}
 
 }

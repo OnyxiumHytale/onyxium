@@ -138,9 +138,10 @@ public class ForwardingIntegrationTest {
 		var server = upstream.get(10, TimeUnit.SECONDS);
 		var chunkStream = server.createStream(QuicStreamType.UNIDIRECTIONAL, new ChannelInboundHandlerAdapter())
 			.get(10, TimeUnit.SECONDS);
-		chunkStream.writeAndFlush(Unpooled.wrappedBuffer(new byte[] { 3, 1, 4, 1, 5 })).sync();
+		var chunkFrame = frame(139, new byte[0]);
+		chunkStream.writeAndFlush(Unpooled.wrappedBuffer(chunkFrame)).sync();
 		chunkStream.shutdownOutput().sync();
-		assertArrayEquals(new byte[] { 3, 1, 4, 1, 5 }, chunks.poll(10, TimeUnit.SECONDS));
+		assertArrayEquals(chunkFrame, chunks.poll(10, TimeUnit.SECONDS));
 
 		var auxiliary = game.parent()
 			.createStream(QuicStreamType.BIDIRECTIONAL, new ChannelInitializer<QuicStreamChannel>() {
@@ -172,8 +173,8 @@ public class ForwardingIntegrationTest {
 				new ServerMessage(FormattedMessage.text("Onyxium proxy: 1 player(s) connected.")));
 		assertChatResponse(game, "/proxy players",
 				new ServerMessage(FormattedMessage.text("Online players (1): Oskar")));
-		assertChatResponse(game, "/onyxium foo", new ServerMessage(FormattedMessage
-			.text("Too many arguments. Usage: /onyxium | /onyxium kick <target> [reason...] | /onyxium players")));
+		assertChatResponse(game, "/onyxium foo", new ServerMessage(FormattedMessage.text(
+				"Too many arguments. Usage: /onyxium | /onyxium kick <target> [reason...] | /onyxium players | /onyxium server <id>")));
 		assertChatResponse(game, "/probe player 7", new ServerMessage(FormattedMessage.text("Oskar: 7")));
 		assertChatResponse(game, "/probe console",
 				new ServerMessage(FormattedMessage.text("This command is not available to this source.")));

@@ -19,6 +19,7 @@ import dev.onyxium.proxy.io.packet.connection.ClientDisconnect;
 import dev.onyxium.proxy.io.packet.connection.Ping;
 import dev.onyxium.proxy.io.packet.connection.Pong;
 import dev.onyxium.proxy.io.packet.connection.ServerDisconnect;
+import dev.onyxium.proxy.io.packet.player.ClientReady;
 
 public final class PacketRegistry {
 
@@ -36,6 +37,7 @@ public final class PacketRegistry {
 		register(15, 1, 70, PasswordResponse::deserialize);
 		register(16, 0, 0, ignored -> new PasswordAccepted());
 		register(17, 5, 74, PasswordRejected::deserialize);
+		register(105, 1, 1, ClientReady::deserialize);
 		register(210, 1 + FormattedMessageCodec.HEADER_SIZE, PacketDecoder.FORWARDING_MAX_FRAME_SIZE,
 				ServerMessage::deserialize);
 		register(211, 1, 1026, ChatMessage::deserialize);

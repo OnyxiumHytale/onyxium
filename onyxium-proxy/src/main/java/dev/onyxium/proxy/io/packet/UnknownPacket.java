@@ -24,6 +24,10 @@ public final class UnknownPacket implements Packet {
 		frame.readBytes(bytes);
 	}
 
+	public int payloadSize() {
+		return bytes.length - 8;
+	}
+
 	public byte[] bytes() {
 		return bytes.clone();
 	}
