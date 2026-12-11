@@ -2,6 +2,7 @@ package dev.onyxium.proxy.io.packet;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.zip.Checksum;
 
 import io.netty.buffer.ByteBuf;
 
@@ -30,6 +31,11 @@ public final class UnknownPacket implements Packet {
 
 	public byte[] bytes() {
 		return bytes.clone();
+	}
+
+	/// Include the frame boundary without copying or decompressing large asset packets.
+	public void updateChecksum(Checksum checksum) {
+		checksum.update(bytes);
 	}
 
 	@Override

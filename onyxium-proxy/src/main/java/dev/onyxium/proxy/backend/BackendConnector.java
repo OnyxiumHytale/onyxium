@@ -182,6 +182,7 @@ public final class BackendConnector {
 			if (worlds != null)
 				worlds.reset();
 			previous.close();
+			current.assets.sendChanges(previous.assets, client::write);
 			// A world change keeps the client's interaction hints. The new backend
 			// sends its own HUD visibility when it adds the player to the world.
 			client.write(join);
@@ -199,6 +200,8 @@ public final class BackendConnector {
 		private final HytaleProtocolConnection client;
 
 		private SwitchSetup setup;
+
+		private final BackendAssets assets = new BackendAssets();
 
 		private boolean playing;
 
@@ -477,6 +480,8 @@ public final class BackendConnector {
 							crash ? DisconnectErrorCode.CRASH : DisconnectErrorCode.NO_ERROR);
 					return;
 				}
+				if (ready || setup != null)
+					assets.record(packet, setup != null);
 				if (setup != null) {
 					var join = setup.accept(packet, route.viewRadius, Session.this::send);
 					if (join != null && !closed) {

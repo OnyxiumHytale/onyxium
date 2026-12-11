@@ -8,9 +8,8 @@ import java.util.function.Consumer;
 import dev.onyxium.proxy.io.packet.Packet;
 import dev.onyxium.proxy.io.packet.UnknownPacket;
 
-/// Experimental Hytale 0.8.1 setup for backends with identical assets. A playing
-/// client cannot be relied on to negotiate a second asset download. Complete
-/// setup upstream and let the client handle the actual world change.
+/// Complete Hytale 0.8.1 setup upstream. BackendAssets handles registry changes,
+/// but both worlds must still share common files such as textures and models.
 final class SwitchSetup {
 
 	static final int VIEW_RADIUS = 32;
@@ -31,7 +30,7 @@ final class SwitchSetup {
 	private boolean finalized;
 
 	/// Returns the world transition once the new backend has admitted the player.
-	/// Asset and setup packets belong to this exchange and never reach the old world.
+	/// The destination's definitions stay buffered until this succeeds.
 	Packet accept(Packet packet, Packet radius, Consumer<Packet> send) {
 		switch (packet.id()) {
 			case WORLD_SETTINGS -> {
