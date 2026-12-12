@@ -10,6 +10,7 @@ import dev.onyxium.proxy.api.network.NetworkManager;
 import dev.onyxium.proxy.api.permission.PermissionService;
 import dev.onyxium.proxy.api.player.Player;
 import dev.onyxium.proxy.api.plugin.PluginService;
+import dev.onyxium.proxy.api.service.ServiceRegistry;
 
 public interface ProxyServer {
 
@@ -36,6 +37,9 @@ public interface ProxyServer {
 	/// Shared plugin management API. Use it to look up loaded plugins or request
 	/// activation changes with dependency checks instead of invoking plugin callbacks directly.
 	PluginService pluginService();
+
+	/// Typed services provided by plugins running on this proxy.
+	ServiceRegistry services();
 
 	/// Checks player permissions through the active plugin provider.
 	PermissionService permissionService();

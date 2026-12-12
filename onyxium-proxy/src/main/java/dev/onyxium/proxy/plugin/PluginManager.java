@@ -10,6 +10,7 @@ import dev.onyxium.proxy.api.plugin.Plugin;
 import dev.onyxium.proxy.api.plugin.PluginManifest;
 import dev.onyxium.proxy.api.plugin.PluginService;
 import dev.onyxium.proxy.api.scheduler.TaskScheduler;
+import dev.onyxium.proxy.api.service.ServiceRegistry;
 import dev.onyxium.proxy.lifecycle.Lifecycle;
 import dev.onyxium.proxy.lifecycle.LifecycleException;
 
@@ -25,6 +26,8 @@ public final class PluginManager implements PluginService, Lifecycle {
 	List<Registration> loadOrder = List.of();
 
 	Phase phase = Phase.REGISTERING;
+
+	private final PluginServices services = new PluginServices(this);
 
 	public PluginManager(ProxyServer proxy) {
 		this(proxy, Path.of("plugins"));
@@ -54,6 +57,10 @@ public final class PluginManager implements PluginService, Lifecycle {
 		}
 		var dataDirectory = pluginsDirectory.resolve(manifest.id());
 		registrations.put(manifest.id(), new Registration(manifest, plugin, dataDirectory));
+	}
+
+	public ServiceRegistry services() {
+		return services;
 	}
 
 	@Override
@@ -363,6 +370,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 				permissions.unregister(registration.plugin);
 			}
 			registration.needsCleanup = false;
+			services.unregister(registration.plugin);
 		}
 	}
 
@@ -467,7 +475,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 
 		volatile PluginScheduler scheduler;
 
-		boolean needsCleanup;
+		volatile boolean needsCleanup;
 
 		Registration(PluginManifest manifest, Plugin plugin, Path dataDirectory) {
 			this.manifest = manifest;

@@ -14,6 +14,7 @@ import dev.onyxium.proxy.api.network.NetworkManager;
 import dev.onyxium.proxy.api.permission.PermissionService;
 import dev.onyxium.proxy.api.player.Player;
 import dev.onyxium.proxy.api.plugin.PluginService;
+import dev.onyxium.proxy.api.service.ServiceRegistry;
 import dev.onyxium.proxy.command.ProxyCommands;
 import dev.onyxium.proxy.command.ProxyConsole;
 import dev.onyxium.proxy.io.NettyNetworkManager;
@@ -73,6 +74,11 @@ public final class OnyxiumProxy implements ProxyServer, Lifecycle {
 	@Override
 	public PluginService pluginService() {
 		return pluginManager;
+	}
+
+	@Override
+	public ServiceRegistry services() {
+		return pluginManager.services();
 	}
 
 	@Override

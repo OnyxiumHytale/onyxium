@@ -9,6 +9,7 @@ import dev.onyxium.proxy.api.command.CommandRegistration;
 import dev.onyxium.proxy.api.permission.PermissionProvider;
 import dev.onyxium.proxy.api.permission.PermissionService;
 import dev.onyxium.proxy.api.scheduler.TaskScheduler;
+import dev.onyxium.proxy.api.service.ServiceRegistry;
 
 /// Base class for code that adds behavior to the proxy. The supplied [ProxyServer]
 /// provides access to commands, events, players, networking, and other plugins.
@@ -67,6 +68,11 @@ public abstract class Plugin {
 	/// Installs the proxy's single active provider until disable or explicit removal.
 	protected final PermissionService.Registration registerPermissionProvider(PermissionProvider provider) {
 		return proxyServer.permissionService().register(this, provider);
+	}
+
+	/// Publishes an implementation under a type shared with consuming plugins.
+	protected final <T> ServiceRegistry.Registration registerService(Class<T> type, T service) {
+		return proxyServer.services().register(this, type, service);
 	}
 
 	/// Available during enable and while enabled. Disable cancels all tasks,
