@@ -1,3 +1,3 @@
 dependencies {
-    implementation(project(":onyxium-api"))
+    compileOnly(project(":onyxium-api"))
 }
