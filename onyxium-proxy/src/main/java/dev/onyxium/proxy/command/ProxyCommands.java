@@ -38,6 +38,7 @@ public final class ProxyCommands {
 	public void server(Player player, String id) {
 		player.switchBackend(id).thenAccept(result -> {
 			switch (result) {
+				case CONNECTED -> player.sendMessage("Connected to " + id + ".");
 				case UNKNOWN_BACKEND ->
 					player.sendMessage("Unknown server. Servers: " + String.join(", ", proxy.backends().keySet()));
 				case ALREADY_CONNECTED -> player.currentBackend()

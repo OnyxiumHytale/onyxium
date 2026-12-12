@@ -101,7 +101,6 @@ public final class ProxyPlayer implements Player {
 
 	/// Capture both destinations on the event loop before notifying plugins.
 	public void backendReady(BackendServer backend) {
-		sendMessage("Connected to " + backend.name() + ".");
 		var event = new BackendConnectedEvent(this, lastPlayed, backend);
 		lastPlayed = backend;
 		Thread.startVirtualThread(() -> {
