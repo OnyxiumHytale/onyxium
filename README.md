@@ -1,0 +1,147 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/onyxium-banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/onyxium-banner-light.svg">
+    <img src=".github/assets/onyxium-banner-light.svg" alt="Onyxium" width="100%">
+  </picture>
+</p>
+
+<p align="center">
+  <strong>A modern, lightweight proxy for Hytale.</strong>
+</p>
+
+<p align="center">
+  <a href="https://docs.onyxium.dev/setting-up/"><img alt="Hytale 0.8.1" src="https://img.shields.io/badge/Hytale-0.8.1-c2410c?style=for-the-badge&amp;labelColor=27272a"></a>
+  <a href="build.gradle.kts"><img alt="Java 25" src="https://img.shields.io/badge/Java-25-c2410c?style=for-the-badge&amp;logo=openjdk&amp;logoColor=white&amp;labelColor=27272a"></a>
+  <a href="gradle/wrapper/gradle-wrapper.properties"><img alt="Gradle 9.7.0" src="https://img.shields.io/badge/Gradle-9.7.0-c2410c?style=for-the-badge&amp;logo=gradle&amp;logoColor=white&amp;labelColor=27272a"></a>
+  <a href="https://repo.onyxium.dev/snapshots/dev/onyxium/onyxium-api/"><img alt="Latest Onyxium API snapshot" src="https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Frepo.onyxium.dev%2Fsnapshots%2Fdev%2Fonyxium%2Fonyxium-api%2Fmaven-metadata.xml&amp;query=%2Fmetadata%2Fversioning%2Flatest&amp;label=API&amp;color=c2410c&amp;style=for-the-badge&amp;logo=apachemaven&amp;logoColor=white&amp;labelColor=27272a"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/oskarscot/onyxium?style=for-the-badge&amp;color=c2410c&amp;labelColor=27272a"></a>
+</p>
+
+<p align="center">
+  <a href="https://docs.onyxium.dev/"><strong>Documentation</strong></a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://docs.onyxium.dev/setting-up/">Setup&nbsp;guide</a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://repo.onyxium.dev/">Maven&nbsp;repository</a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="onyxium-example-plugin/">Example&nbsp;plugin</a>
+</p>
+
+## How it works
+
+Players join your network through one address. Onyxium authenticates them with Hytale, tries your servers in the order you choose and forwards each player's verified identity to the backend plugin.
+
+- **Switch servers in game**, even between worlds with different custom models and textures.
+- **Recover from outages** by trying another configured server when a backend goes offline.
+- **Control access with plugins** that check permissions and can cancel a switch before it starts.
+
+> [!NOTE]
+> Onyxium is in early development. Use a matching **Hytale 0.8.1** client, server and assets (protocol build **299**). The plugin API may change between snapshots.
+
+## Getting started
+
+Install **JDK 25** and run the Gradle wrapper from the repository root. On Windows, use `gradlew.bat`.
+
+```sh
+./gradlew build
+```
+
+Gradle runs the tests and formatting checks and writes each module's JARs to its `build/libs/` directory. To build just the two components needed to run a network, use `./gradlew :onyxium-proxy:shadowJar :onyxium-backend:jar`.
+
+| Component | Gradle artifact | Installation |
+| --- | --- | --- |
+| [Proxy](onyxium-proxy/) | `onyxium-proxy-<version>.jar` | Run in its own directory |
+| [Backend plugin](onyxium-backend/) | `onyxium-backend-<version>.jar` | Each Hytale server's `mods/` directory |
+| [Permissions](onyxium-permissions/) | `onyxium-permissions-<version>.jar` | Proxy's `plugins/` directory (optional) |
+| [Example](onyxium-example-plugin/) | `onyxium-example-plugin-<version>.jar` | Proxy's `plugins/` directory (optional) |
+
+Use the proxy JAR without the `-plain` suffix. Rename it to `onyxium-proxy.jar` and follow the [setup guide from step 2](https://docs.onyxium.dev/setting-up/#2-start-the-proxy-and-sign-in) to sign in and link your Hytale server. Keep the forwarding secret and `onyxium-auth.json` private.
+
+<details>
+<summary><strong>Optional local setup with Task</strong></summary>
+
+[Task v3](https://taskfile.dev/installation/) can build and launch one proxy and one Hytale server. `task install` copies all four JARs into `run/` without launching anything. The run commands also build and install the JARs they need.
+
+1. Place `HytaleServer.jar`, `Licenses/` and `Assets.zip` in `run/backend/`.
+2. In separate terminals, run `task run:proxy` and `task run:backend`. Complete the proxy login. Once the backend plugin creates its configuration, enter `stop` in the backend console.
+3. Copy `forwarding.secret` from `run/proxy/onyxium.yml` to `ForwardingSecret` in `run/backend/mods/Onyxium_ProxyBackend/config.json`.
+4. Run `task run:backend` again. Join `127.0.0.1:5520` in Hytale and use `/example` to see the local server and its player count.
+
+</details>
+
+## Plugin development
+
+### Your first command
+
+Build an `/online` command that counts players across every server connected to the proxy. Anyone can use it in chat or from the proxy console.
+
+Create a Java 25 project with this `build.gradle.kts`. Onyxium supplies the API and event bus at runtime. The `-parameters` flag preserves argument names for commands.
+
+```kotlin
+plugins { java }
+
+repositories {
+    mavenCentral()
+    maven("https://repo.onyxium.dev/snapshots") {
+        content { includeGroup("dev.onyxium") }
+    }
+}
+
+dependencies {
+    compileOnly("dev.onyxium:onyxium-api:0.0.1-SNAPSHOT")
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.compilerArgs.add("-parameters")
+}
+```
+
+In `src/main/java/dev/example/OnlinePlugin.java`, register the command when the plugin is enabled. `CommandSource` lets the same method reply to a player or the console.
+
+```java
+package dev.example;
+
+import dev.onyxium.proxy.api.ProxyServer;
+import dev.onyxium.proxy.api.command.Command;
+import dev.onyxium.proxy.api.command.CommandSource;
+import dev.onyxium.proxy.api.plugin.Plugin;
+
+public final class OnlinePlugin extends Plugin {
+    public OnlinePlugin(ProxyServer proxy) {
+        super(proxy);
+    }
+
+    @Override
+    public void enable() {
+        registerCommands(this);
+    }
+
+    @Command(name = "online")
+    public void online(CommandSource source) {
+        var count = proxyServer().players().size();
+        source.sendMessage(count + (count == 1 ? " player online" : " players online"));
+    }
+}
+```
+
+Declare the entry point in `src/main/resources/onyxium.json`.
+
+```json
+{
+  "id": "online",
+  "version": "1.0.0",
+  "authors": ["YourName"],
+  "main": "dev.example.OnlinePlugin"
+}
+```
+
+Run `./gradlew jar`, copy the JAR from `build/libs/` into the proxy's `plugins/` directory and restart the proxy. Try `/online` in game or `online` in the console.
+
+For a larger example, see how the [server directory plugin](onyxium-example-plugin/README.md) combines [travel commands](onyxium-example-plugin/src/main/java/dev/onyxium/example/ExamplePlugin.java) with [event listeners](onyxium-example-plugin/src/main/java/dev/onyxium/example/TravelHistory.java) to take players back to their previous server.
+
+## Contributing
+
+Use `./gradlew spotlessApply` to apply the [code style](docs/code-style.md), `./gradlew test` to run tests and `./gradlew build` for the full build. Run `./gradlew tasks` to explore the available tasks.
+
+Onyxium is licensed under the [MIT License](LICENSE).
