@@ -31,6 +31,7 @@ dependencies {
     implementation(libs.bouncycastle.prov)
     implementation(libs.bouncycastle.pkix)
     implementation(libs.fastutil)
+    implementation(libs.zstd)
     implementation(libs.nimbus.jose.jwt)
 
     implementation(platform(libs.netty.bom))

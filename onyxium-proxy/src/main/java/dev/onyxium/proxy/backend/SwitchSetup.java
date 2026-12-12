@@ -3,6 +3,8 @@ package dev.onyxium.proxy.backend;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 import dev.onyxium.proxy.io.packet.Packet;
@@ -27,11 +29,34 @@ final class SwitchSetup {
 
 	private boolean requested;
 
-	private boolean finalized;
+	private boolean loaded;
+
+	private int sourceRevision;
+
+	private int targetRevision;
+
+	private List<UnknownPacket> updates;
+
+	/// Hold SetupFinalize until every changed registry is safe to send in play.
+	void prepare(BackendAssets source, BackendAssets target, Executor eventLoop, Consumer<Throwable> complete) {
+		sourceRevision = source.revision();
+		targetRevision = target.revision();
+		target.prepareChanges(source).whenCompleteAsync((packets, failure) -> {
+			updates = packets;
+			complete.accept(failure);
+		}, eventLoop);
+	}
+
+	/// An editor can change either set of assets while the destination is loading.
+	List<UnknownPacket> updates(BackendAssets source, BackendAssets target) {
+		if (sourceRevision != source.revision() || targetRevision != target.revision())
+			throw new IllegalStateException("Assets changed during the switch");
+		return updates;
+	}
 
 	/// Returns the world transition once the new backend has admitted the player.
 	/// The destination's definitions stay buffered until this succeeds.
-	Packet accept(Packet packet, Packet radius, Consumer<Packet> send) {
+	Packet accept(Packet packet, Packet radius, Consumer<Packet> send, Runnable prepare) {
 		switch (packet.id()) {
 			case WORLD_SETTINGS -> {
 				if (requested)
@@ -40,15 +65,15 @@ final class SwitchSetup {
 				send.accept(REQUEST_NONE);
 			}
 			case WORLD_LOAD_FINISHED -> {
-				if (!requested || finalized)
+				if (!requested || loaded)
 					throw new IllegalStateException("Unexpected WorldLoadFinished");
-				finalized = true;
+				loaded = true;
 				if (radius != null)
 					send.accept(radius);
-				send.accept(FINALIZE);
+				prepare.run();
 			}
 			case JOIN_WORLD -> {
-				if (!finalized || !(packet instanceof UnknownPacket join) || join.payloadSize() != 17)
+				if (updates == null || !(packet instanceof UnknownPacket join) || join.payloadSize() != 17)
 					throw new IllegalStateException("Unexpected JoinWorld");
 				// JoinWorld packs clearWorld and fadeInOut into the first payload byte.
 				var bytes = join.bytes();
@@ -60,7 +85,7 @@ final class SwitchSetup {
 		return null;
 	}
 
-	private static UnknownPacket frame(int id, byte... payload) {
+	static UnknownPacket frame(int id, byte... payload) {
 		var frame = ByteBuffer.allocate(8 + payload.length).order(ByteOrder.LITTLE_ENDIAN);
 		return new UnknownPacket(frame.putInt(payload.length).putInt(id).put(payload).array());
 	}

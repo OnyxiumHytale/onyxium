@@ -174,7 +174,7 @@ public final class BackendConnector {
 		}
 
 		/// No client state is changed until the destination sends JoinWorld.
-		void handoff(Packet join) {
+		void handoff(Packet join, List<UnknownPacket> updates) {
 			var previous = current;
 			awaitingChunks = true;
 			current = pending;
@@ -182,7 +182,7 @@ public final class BackendConnector {
 			if (worlds != null)
 				worlds.reset();
 			previous.close();
-			current.assets.sendChanges(previous.assets, client::write);
+			updates.forEach(client::write);
 			// A world change keeps the client's interaction hints. The new backend
 			// sends its own HUD visibility when it adds the player to the world.
 			client.write(join);
@@ -350,6 +350,19 @@ public final class BackendConnector {
 			});
 		}
 
+		void prepareAssets() {
+			setup.prepare(route.current.assets, assets, client.eventLoop(), failure -> {
+				if (closed || !client.active())
+					return;
+				if (failure != null) {
+					LOGGER.debug("Could not prepare assets for {}", server.name(), failure);
+					fail("Could not prepare the destination's assets.");
+					return;
+				}
+				send(SwitchSetup.FINALIZE);
+			});
+		}
+
 		void activate() {
 			timeout.cancel(false);
 			ready = true;
@@ -483,10 +496,11 @@ public final class BackendConnector {
 				if (ready || setup != null)
 					assets.record(packet, setup != null);
 				if (setup != null) {
-					var join = setup.accept(packet, route.viewRadius, Session.this::send);
+					var join = setup.accept(packet, route.viewRadius, Session.this::send, Session.this::prepareAssets);
 					if (join != null && !closed) {
+						var updates = setup.updates(route.current.assets, assets);
 						setup = null;
-						route.handoff(join);
+						route.handoff(join, updates);
 					}
 					return;
 				}
