@@ -4,11 +4,13 @@
 
 ## Try it
 
-Run `task run:proxy` with two configured backends running. The task builds and installs the example and permissions plugins. To build only the example JAR, run `task build:example`.
+Build the example with `./gradlew :onyxium-example-plugin:jar` and copy the JAR from `onyxium-example-plugin/build/libs/` into the proxy's `plugins/` directory. The optional `task run:proxy` shortcut installs both the example and permissions plugins.
+
+One backend is enough to try the server directory. For the travel commands, run a second backend separately and add it to `onyxium.yml` before starting the proxy.
 
 1. Join the proxy and run `/example`. Players and the console can see registered server names and player counts. The list marks your current server.
-2. From the proxy console, run `perms grant <username> onyxium.server` for an online player. Both travel commands use the same permission as `/onyxium server`.
-3. Run `/example join survival` using a name from the list. A scheduled task shows progress after two seconds if the switch is still pending. The command displays the outcome, including any cancellation reason.
+2. With the permissions plugin installed, run `perms grant <username> onyxium.server` in the proxy console for an online player. Both travel commands use the same permission as `/onyxium server`.
+3. Run `/example join <server>` using a name from the list. A scheduled task shows progress after two seconds if the switch is still pending. The command displays the outcome, including any cancellation reason.
 4. Run `/example back` to return. Only confirmed connections update history, so a failed switch leaves the previous destination intact. Disconnecting clears the session's history.
 
 ## Use the history service
