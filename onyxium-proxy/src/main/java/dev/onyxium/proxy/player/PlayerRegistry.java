@@ -6,6 +6,9 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import dev.onyxium.proxy.api.event.PlayerDisconnectEvent;
+import dev.onyxium.proxy.api.event.PlayerJoinEvent;
+
 public final class PlayerRegistry {
 
 	private final ConcurrentHashMap<UUID, ProxyPlayer> players = new ConcurrentHashMap<>();
@@ -13,7 +16,11 @@ public final class PlayerRegistry {
 	public boolean register(ProxyPlayer player) {
 		if (players.putIfAbsent(player.uuid(), player) != null)
 			return false;
-		player.connection().onClose(() -> players.remove(player.uuid(), player));
+		player.notifyPlugins(new PlayerJoinEvent(player));
+		player.connection().onClose(() -> {
+			if (players.remove(player.uuid(), player))
+				player.notifyPlugins(new PlayerDisconnectEvent(player));
+		});
 		return true;
 	}
 

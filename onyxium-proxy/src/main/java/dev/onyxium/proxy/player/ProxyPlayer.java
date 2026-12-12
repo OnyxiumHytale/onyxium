@@ -36,6 +36,8 @@ public final class ProxyPlayer implements Player {
 
 	private BackendServer lastPlayed;
 
+	private CompletableFuture<Void> notifications = CompletableFuture.completedFuture(null);
+
 	private final Set<ProxyPlayer> editors = new HashSet<>();
 
 	private BiConsumer<BackendServer, SwitchRequest> switchRequest;
@@ -118,18 +120,15 @@ public final class ProxyPlayer implements Player {
 		notifyPlugins(event);
 	}
 
-	/// Dispatch related notifications in order. A listener failure must not prevent
-	/// delivery of a subsequent event or interrupt forwarding.
+	/// Queue from the connection's event loop. A quick disconnect must never
+	/// overtake its join, even if a listener is still working on the join.
 	public void notifyPlugins(Event... events) {
-		Thread.startVirtualThread(() -> {
-			for (var event : events) {
-				try {
-					proxy.eventBus().postEvent(event);
-				}
-				catch (RuntimeException exception) {
-					LOGGER.warn("{} listener failed for {}", event.getClass().getSimpleName(), this, exception);
-				}
-			}
+		notifications = notifications.thenRunAsync(() -> {
+			for (var event : events)
+				proxy.eventBus().postEvent(event);
+		}, Thread::startVirtualThread).exceptionally(failure -> {
+			LOGGER.warn("Notification failed for {}", this, failure);
+			return null;
 		});
 	}
 
