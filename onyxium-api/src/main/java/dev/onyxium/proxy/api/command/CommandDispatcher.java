@@ -3,6 +3,7 @@ package dev.onyxium.proxy.api.command;
 import module java.base;
 
 import dev.onyxium.eventbus.EventBus;
+import dev.onyxium.eventbus.RegistrationScope;
 import dev.onyxium.proxy.api.event.CommandExecuteEvent;
 import dev.onyxium.proxy.api.plugin.Plugin;
 
@@ -68,6 +69,7 @@ public final class CommandDispatcher {
 	CommandRegistration register(Object owner, Object handler) {
 		Objects.requireNonNull(handler, "handler");
 
+		var scope = RegistrationScope.of(owner);
 		var additions = Stream.of(handler.getClass().getDeclaredMethods())
 			.filter(method -> method.isAnnotationPresent(Command.class))
 			.sorted(Comparator.comparing(Method::toGenericString))
@@ -78,6 +80,12 @@ public final class CommandDispatcher {
 			throw new IllegalArgumentException("Handler has no declared @Command methods.");
 		}
 
+		scope.publish(() -> add(additions));
+		return new CommandRegistration(additions.stream().map(RegisteredCommand::definition).toList(),
+				() -> remove(additions::contains));
+	}
+
+	private void add(List<RegisteredCommand> additions) {
 		registrationLock.lock();
 		try {
 			var updated = Stream.concat(tree.commands().stream(), additions.stream()).toList();
@@ -86,9 +94,6 @@ public final class CommandDispatcher {
 		finally {
 			registrationLock.unlock();
 		}
-
-		return new CommandRegistration(additions.stream().map(RegisteredCommand::definition).toList(),
-				() -> remove(additions::contains));
 	}
 
 	/// Removes every command and alias registered under this owner, compared by identity.

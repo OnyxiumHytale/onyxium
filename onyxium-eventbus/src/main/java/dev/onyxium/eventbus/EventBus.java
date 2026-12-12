@@ -41,6 +41,10 @@ public final class EventBus {
 	/// Explicitly assigns an owner when registering outside a lifecycle callback.
 	public void registerHandler(Object owner, Object handler) {
 		Objects.requireNonNull(owner);
+		RegistrationScope.of(owner).publish(() -> register(owner, handler));
+	}
+
+	private void register(Object owner, Object handler) {
 		for (var method : handler.getClass().getDeclaredMethods()) {
 			var subscribe = method.getAnnotation(Subscribe.class);
 

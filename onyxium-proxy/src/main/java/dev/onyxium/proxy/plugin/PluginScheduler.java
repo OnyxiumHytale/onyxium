@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import dev.onyxium.eventbus.RegistrationScope;
 import dev.onyxium.proxy.api.plugin.Plugin;
 import dev.onyxium.proxy.api.scheduler.TaskScheduler;
 
@@ -14,12 +15,15 @@ final class PluginScheduler implements TaskScheduler {
 
 	private final Plugin plugin;
 
+	private final RegistrationScope scope;
+
 	private final Set<Job> tasks = ConcurrentHashMap.newKeySet();
 
 	private volatile boolean closed;
 
-	PluginScheduler(Plugin plugin) {
+	PluginScheduler(Plugin plugin, RegistrationScope scope) {
 		this.plugin = plugin;
+		this.scope = scope;
 	}
 
 	@Override
@@ -74,7 +78,7 @@ final class PluginScheduler implements TaskScheduler {
 							Thread.sleep(delay);
 						if (cancelled || closed)
 							break;
-						action.run();
+						scope.run(action);
 					}
 					while (repeat && !cancelled && !closed);
 				}

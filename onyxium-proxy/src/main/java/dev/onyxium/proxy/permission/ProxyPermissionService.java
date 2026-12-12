@@ -4,6 +4,7 @@ import module java.base;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import dev.onyxium.eventbus.RegistrationScope;
 import dev.onyxium.proxy.api.permission.PermissionProvider;
 import dev.onyxium.proxy.api.permission.PermissionService;
 import dev.onyxium.proxy.api.plugin.Plugin;
@@ -27,32 +28,29 @@ public final class ProxyPermissionService implements PermissionService {
 	/// including failed activation and cleanup callbacks.
 	@Override
 	public Registration register(Plugin owner, PermissionProvider provider) {
-		lock.lock();
-		try {
-			if (owner != null) {
-				if (owner.proxyServer().permissionService() != this) {
-					throw new IllegalArgumentException("Plugin belongs to another permission service");
-				}
-
-				owner.dataDirectory(); // Require a registered plugin.
-			}
-
-			Objects.requireNonNull(provider, "provider");
-
-			if (provider == this) {
-				throw new IllegalArgumentException("The permission service cannot be its own provider");
-			}
-
-			if (registration != null) {
-				throw new IllegalStateException("A permission provider is already registered");
-			}
-
-			registration = new ProviderRegistration(owner, provider);
-			return registration;
+		if (owner != null) {
+			if (owner.proxyServer().permissionService() != this)
+				throw new IllegalArgumentException("Plugin belongs to another permission service");
+			owner.dataDirectory(); // Require a registered plugin.
 		}
-		finally {
-			lock.unlock();
-		}
+		Objects.requireNonNull(provider, "provider");
+		if (provider == this)
+			throw new IllegalArgumentException("The permission service cannot be its own provider");
+
+		var scope = RegistrationScope.of(owner);
+		var entry = new ProviderRegistration(owner, (player, node) -> scope.call(() -> provider.hasPermission(player, node)));
+		scope.publish(() -> {
+			lock.lock();
+			try {
+				if (registration != null)
+					throw new IllegalStateException("A permission provider is already registered");
+				registration = entry;
+			}
+			finally {
+				lock.unlock();
+			}
+		});
+		return entry;
 	}
 
 	@Override

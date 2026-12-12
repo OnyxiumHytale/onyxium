@@ -5,6 +5,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import dev.onyxium.eventbus.RegistrationScope;
 import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.plugin.Plugin;
 import dev.onyxium.proxy.api.plugin.PluginManifest;
@@ -102,6 +103,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 	@Override
 	public TaskScheduler scheduler(Plugin plugin) {
 		var scheduler = requireRegistered(plugin).scheduler;
+		RegistrationScope.of(plugin).checkOpen();
 		if (scheduler == null)
 			throw new IllegalStateException("Plugin has no active scheduler");
 		return scheduler;
@@ -321,7 +323,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 				registration.classLoader = new PluginClassLoader(registration.jar, dependencies);
 				registration.plugin = registration.classLoader.instantiate(proxy);
 			}
-			registration.needsCleanup = true;
+			registration.scope = Plugin.beginActivation(registration.plugin);
 			invoke(registration, registration.plugin::load);
 			registration.loaded = true;
 		}
@@ -334,8 +336,9 @@ public final class PluginManager implements PluginService, Lifecycle {
 	}
 
 	void enable(Registration registration) {
-		registration.scheduler = new PluginScheduler(registration.plugin);
-		registration.needsCleanup = true;
+		if (registration.scope == null)
+			registration.scope = Plugin.beginActivation(registration.plugin);
+		registration.scheduler = new PluginScheduler(registration.plugin, registration.scope);
 		try {
 			invoke(registration, registration.plugin::enable);
 			registration.enabled = true;
@@ -354,9 +357,10 @@ public final class PluginManager implements PluginService, Lifecycle {
 
 	void disable(Registration registration) {
 		registration.enabled = false;
-		if (!registration.needsCleanup) {
+		if (registration.scope == null) {
 			return;
 		}
+		registration.scope.close();
 		if (registration.scheduler != null) {
 			registration.scheduler.close();
 			registration.scheduler = null;
@@ -380,7 +384,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 			if (permissions != null) {
 				permissions.unregister(registration.plugin);
 			}
-			registration.needsCleanup = false;
+			registration.scope = null;
 			services.unregister(registration.plugin);
 		}
 	}
@@ -486,7 +490,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 
 		volatile PluginScheduler scheduler;
 
-		volatile boolean needsCleanup;
+		RegistrationScope scope;
 
 		Registration(PluginManifest manifest, Plugin plugin, Path dataDirectory) {
 			this.manifest = manifest;

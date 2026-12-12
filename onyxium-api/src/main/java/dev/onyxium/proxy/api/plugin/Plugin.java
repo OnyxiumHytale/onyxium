@@ -4,6 +4,7 @@ import module java.base;
 import org.jetbrains.annotations.ApiStatus;
 import org.slf4j.Logger;
 
+import dev.onyxium.eventbus.RegistrationScope;
 import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.command.CommandRegistration;
 import dev.onyxium.proxy.api.permission.PermissionProvider;
@@ -23,7 +24,24 @@ import dev.onyxium.proxy.api.service.ServiceRegistry;
 /// service, but cannot initiate another lifecycle transition. Commands, listeners, argument converters
 /// and permission providers registered during these callbacks belong to this plugin.
 /// Use the registration helpers for explicit ownership outside callbacks.
-public abstract class Plugin {
+public abstract class Plugin implements RegistrationScope.Owner {
+
+	private volatile RegistrationScope scope;
+
+	@ApiStatus.Internal
+	public static RegistrationScope beginActivation(Plugin plugin) {
+		plugin.scope = new RegistrationScope(plugin);
+		return plugin.scope;
+	}
+
+	@ApiStatus.Internal
+	@Override
+	public final RegistrationScope registrationScope() {
+		var current = scope;
+		if (current == null)
+			throw new IllegalStateException("Plugin has not been loaded");
+		return current;
+	}
 
 	/// Binds implicit registrations to the current lifecycle callback only.
 	private static final ScopedValue<Plugin> LIFECYCLE_OWNER = ScopedValue.newInstance();
@@ -35,7 +53,7 @@ public abstract class Plugin {
 
 	@ApiStatus.Internal
 	public static void runLifecycle(Plugin owner, Runnable callback) {
-		ScopedValue.where(LIFECYCLE_OWNER, owner).run(callback);
+		owner.scope.run(() -> ScopedValue.where(LIFECYCLE_OWNER, owner).run(callback));
 	}
 
 	private final ProxyServer proxyServer;

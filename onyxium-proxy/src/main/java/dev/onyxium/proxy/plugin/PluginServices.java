@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
+import dev.onyxium.eventbus.RegistrationScope;
 import dev.onyxium.proxy.api.plugin.Plugin;
 import dev.onyxium.proxy.api.service.ServiceRegistry;
 
@@ -20,17 +21,12 @@ final class PluginServices implements ServiceRegistry {
 
 	@Override
 	public <T> Registration register(Plugin owner, Class<T> type, T service) {
-		var plugin = plugins.requireRegistered(owner);
+		plugins.requireRegistered(owner);
 		var entry = new Entry(owner, type, type.cast(Objects.requireNonNull(service)));
-		if (!plugin.needsCleanup)
-			throw new IllegalStateException("Plugin is inactive");
-		if (entries.putIfAbsent(type, entry) != null)
-			throw new IllegalStateException("A service is already registered for " + type.getName());
-		// Disable can run between the first check and publication.
-		if (!plugin.needsCleanup) {
-			entry.close();
-			throw new IllegalStateException("Plugin was disabled during registration");
-		}
+		RegistrationScope.of(owner).publish(() -> {
+			if (entries.putIfAbsent(type, entry) != null)
+				throw new IllegalStateException("A service is already registered for " + type.getName());
+		});
 		return entry;
 	}
 

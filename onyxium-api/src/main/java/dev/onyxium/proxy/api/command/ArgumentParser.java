@@ -2,6 +2,7 @@ package dev.onyxium.proxy.api.command;
 
 import module java.base;
 
+import dev.onyxium.eventbus.RegistrationScope;
 import dev.onyxium.proxy.api.plugin.Plugin;
 
 /// Converts command arguments to Java values.
@@ -111,10 +112,12 @@ public final class ArgumentParser {
 			throw new IllegalArgumentException("Enums already have a built-in converter.");
 		}
 
-		var existing = converters.putIfAbsent(type, new Converter(owner, converter));
-		if (existing != null) {
-			throw new IllegalArgumentException("An argument parser already exists for " + targetType.getTypeName());
-		}
+		var scope = RegistrationScope.of(owner);
+		var entry = new Converter(owner, input -> scope.call(() -> converter.apply(input)));
+		scope.publish(() -> {
+			if (converters.putIfAbsent(type, entry) != null)
+				throw new IllegalArgumentException("An argument parser already exists for " + targetType.getTypeName());
+		});
 	}
 
 	void unregister(Object owner) {

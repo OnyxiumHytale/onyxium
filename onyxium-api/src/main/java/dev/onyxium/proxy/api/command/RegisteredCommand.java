@@ -2,9 +2,15 @@ package dev.onyxium.proxy.api.command;
 
 import module java.base;
 
-record RegisteredCommand(Object owner, CommandDefinition definition, MethodHandle invocation) {
+import dev.onyxium.eventbus.RegistrationScope;
+
+record RegisteredCommand(Object owner, RegistrationScope scope, CommandDefinition definition, MethodHandle invocation) {
 
 	void invoke(Object[] arguments) {
+		scope.run(() -> invokeHandler(arguments));
+	}
+
+	private void invokeHandler(Object[] arguments) {
 		try {
 			invocation.invokeExact(arguments);
 		}
@@ -56,7 +62,7 @@ record RegisteredCommand(Object owner, CommandDefinition definition, MethodHandl
 					.bindTo(handler)
 					.asSpreader(Object[].class, parameters.length);
 
-			return new RegisteredCommand(owner, definition, invocation);
+			return new RegisteredCommand(owner, RegistrationScope.of(owner), definition, invocation);
 		}
 		catch (IllegalAccessException exception) {
 			throw new IllegalArgumentException("Command method is inaccessible: " + method, exception);

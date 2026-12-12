@@ -8,7 +8,10 @@ import java.util.Comparator;
 /// @param <T> the event type
 public final class EventHandler<T extends Event> {
 
-	private volatile EventRegistration[] registrations = new EventRegistration[0];
+	private record Subscriber(EventRegistration registration, RegistrationScope scope) {
+	}
+
+	private volatile Subscriber[] registrations = new Subscriber[0];
 
 	/// Adds a subscriber, preserving registration order for equal priorities.
 	/// The bus serializes updates per event type. Direct callers must do the same.
@@ -18,9 +21,9 @@ public final class EventHandler<T extends Event> {
 		var current = registrations;
 
 		var updated = Arrays.copyOf(current, current.length + 1);
-		updated[current.length] = eventRegistration;
+		updated[current.length] = new Subscriber(eventRegistration, RegistrationScope.of(eventRegistration.owner()));
 
-		Arrays.sort(updated, Comparator.comparingInt(EventRegistration::priority).reversed());
+		Arrays.sort(updated, Comparator.comparingInt((Subscriber s) -> s.registration.priority()).reversed());
 
 		registrations = updated;
 	}
@@ -28,8 +31,8 @@ public final class EventHandler<T extends Event> {
 	/// Existing dispatches can finish using their snapshot.
 	boolean removeOwner(Object owner) {
 		registrations = Arrays.stream(registrations)
-			.filter(registration -> registration.owner() != owner)
-			.toArray(EventRegistration[]::new);
+			.filter(subscriber -> subscriber.registration.owner() != owner)
+			.toArray(Subscriber[]::new);
 		return registrations.length == 0;
 	}
 
@@ -42,16 +45,19 @@ public final class EventHandler<T extends Event> {
 	public void dispatch(T event) {
 		var snapshot = registrations;
 
-		for (var registration : snapshot) {
-			try {
-				registration.handle().invoke(event);
-			}
-			catch (Throwable e) {
-				if (event instanceof CancellableEvent)
-					throw new RuntimeException(e);
-				System.getLogger(EventHandler.class.getName())
-					.log(System.Logger.Level.WARNING, "Listener failed for " + event.getClass().getName(), e);
-			}
+		for (var subscriber : snapshot)
+			subscriber.scope.run(() -> invoke(subscriber.registration, event));
+	}
+
+	private void invoke(EventRegistration registration, T event) {
+		try {
+			registration.handle().invoke(event);
+		}
+		catch (Throwable e) {
+			if (event instanceof CancellableEvent)
+				throw new RuntimeException(e);
+			System.getLogger(EventHandler.class.getName())
+				.log(System.Logger.Level.WARNING, "Listener failed for " + event.getClass().getName(), e);
 		}
 	}
 
