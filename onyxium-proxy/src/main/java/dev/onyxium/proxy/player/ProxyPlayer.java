@@ -6,6 +6,7 @@ import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import dev.onyxium.eventbus.Event;
 import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.backend.BackendSwitchResult;
@@ -114,12 +115,20 @@ public final class ProxyPlayer implements Player {
 	public void backendReady(BackendServer backend) {
 		var event = new BackendConnectedEvent(this, lastPlayed, backend);
 		lastPlayed = backend;
+		notifyPlugins(event);
+	}
+
+	/// Dispatch related notifications in order. A listener failure must not prevent
+	/// delivery of a subsequent event or interrupt forwarding.
+	public void notifyPlugins(Event... events) {
 		Thread.startVirtualThread(() -> {
-			try {
-				proxy.eventBus().postEvent(event);
-			}
-			catch (RuntimeException exception) {
-				LOGGER.warn("Backend connection listener failed for {}", this, exception);
+			for (var event : events) {
+				try {
+					proxy.eventBus().postEvent(event);
+				}
+				catch (RuntimeException exception) {
+					LOGGER.warn("{} listener failed for {}", event.getClass().getSimpleName(), this, exception);
+				}
 			}
 		});
 	}

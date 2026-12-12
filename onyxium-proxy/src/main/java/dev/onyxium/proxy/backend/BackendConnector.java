@@ -44,6 +44,9 @@ import dev.onyxium.forwarding.ForwardingToken;
 import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.backend.BackendSwitchResult;
+import dev.onyxium.proxy.api.event.BackendDisconnectEvent;
+import dev.onyxium.proxy.api.event.BackendDisconnectEvent.Cause;
+import dev.onyxium.proxy.api.event.BackendKickEvent;
 import dev.onyxium.proxy.api.event.BackendPreConnectEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.io.QuicTransportParameters;
@@ -289,7 +292,7 @@ public final class BackendConnector {
 			pendingUpdates = updates;
 			current = pending;
 			pending = null;
-			previous.close();
+			previous.close(Cause.SWITCHED, null);
 			// A world change keeps the client's interaction hints. The new backend
 			// sends its own HUD visibility when it adds the player to the world.
 			client.write(join);
@@ -622,16 +625,32 @@ public final class BackendConnector {
 				next.connect();
 				return;
 			}
-			close();
-			client.disconnect(reason, DisconnectErrorCode.NO_ERROR);
+			disconnected(Cause.CONNECTION_LOST, reason);
+		}
+
+		void disconnected(Cause cause, FormattedMessage reason) {
+			close(cause, reason);
+			client.disconnect(reason, cause == Cause.CRASH ? DisconnectErrorCode.CRASH : DisconnectErrorCode.NO_ERROR);
+		}
+
+		void close() {
+			close(Cause.LEFT_PROXY, null);
 		}
 
 		/// Also runs for late bind/connect completions so closing a client cannot leak a
 		/// newly opened upstream socket.
-		void close() {
-			if (!closed && ready && route.current == this)
-				player.currentBackend(null);
+		void close(Cause cause, FormattedMessage reason) {
+			boolean firstClose = !closed;
 			closed = true;
+			if (firstClose && ready && player.clientType() == ClientType.GAME) {
+				if (route.current == this)
+					player.currentBackend(null);
+				var event = new BackendDisconnectEvent(player, server, cause, reason);
+				if (cause == Cause.KICKED)
+					player.notifyPlugins(new BackendKickEvent(player, server, reason), event);
+				else
+					player.notifyPlugins(event);
+			}
 			completeSwitch(client.active() ? BackendSwitchResult.FAILED : BackendSwitchResult.DISCONNECTED);
 			if (listener != null)
 				listener.interrupt();
@@ -656,14 +675,19 @@ public final class BackendConnector {
 				if (closed || !client.active())
 					return;
 				if (packet instanceof ServerDisconnect(FormattedMessage reason, boolean crash)) {
+					var message = Objects.requireNonNullElse(reason, FormattedMessage.text("Backend disconnected."));
+					// Hytale's Universe.disconnectAllPLayers uses a normal disconnect for
+					// /stop.
+					var cause = crash ? Cause.CRASH
+							: "server.general.disconnect.stoppingServer".equals(message.messageId()) ? Cause.SHUTDOWN
+									: Cause.KICKED;
+					if (!ready && cause == Cause.KICKED && player.clientType() == ClientType.GAME)
+						player.notifyPlugins(new BackendKickEvent(player, server, message));
 					if (route.pending == Session.this) {
-						fail(reason == null ? "Backend disconnected." : reason.plainText());
+						reject(message, BackendSwitchResult.FAILED);
 						return;
 					}
-					close();
-					client.disconnect(
-							Objects.requireNonNullElse(reason, FormattedMessage.text("Backend disconnected.")),
-							crash ? DisconnectErrorCode.CRASH : DisconnectErrorCode.NO_ERROR);
+					disconnected(cause, message);
 					return;
 				}
 				if (ready || setup != null) {
