@@ -36,9 +36,9 @@ public final class PostLoginEvent implements CancellableEvent {
 		return initialBackend;
 	}
 
-	/// Try this backend first for this login only. Missing, rejected or unreachable
-	/// destinations fall through to the configured list. Each attempt still fires
-	/// [BackendPreConnectEvent].
+	/// Try this backend first for this login only. Missing or unreachable backends
+	/// and attempts cancelled by [BackendPreConnectEvent] fall through to the
+	/// configured list. An explicit kick from a login backend ends the connection.
 	public void setInitialBackend(@Nullable String name) {
 		initialBackend = name;
 	}

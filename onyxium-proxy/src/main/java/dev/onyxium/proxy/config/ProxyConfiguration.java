@@ -30,7 +30,7 @@ public final class ProxyConfiguration extends OkaeriConfig {
 	public Map<String, Backend> backends = new LinkedHashMap<>(Map.of("lobby", new Backend()));
 
 	@Comment({ "Try these backends in order on login (15s timeout each).",
-			"Fallback stops once a backend accepts the player." })
+			"Also used for recovery after backend loss, skipping the failed address." })
 	@CustomKey("initial-servers")
 	@Size(min = 1, max = 16)
 	@NotNull

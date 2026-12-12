@@ -7,9 +7,11 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -106,7 +108,8 @@ public final class BackendConnector {
 
 	private ChannelFuture bindTransport(EventLoop loop) {
 		var codec = new QuicClientCodecBuilder().sslContext(ssl)
-			.maxIdleTimeout(30, TimeUnit.SECONDS)
+			// Leave time to recover a silent upstream before the client times out.
+			.maxIdleTimeout(10, TimeUnit.SECONDS)
 			.initialMaxData(QuicTransportParameters.CONNECTION_BUFFER_SIZE)
 			.initialMaxStreamDataBidirectionalLocal(QuicTransportParameters.STREAM_BUFFER_SIZE)
 			.initialMaxStreamDataBidirectionalRemote(QuicTransportParameters.STREAM_BUFFER_SIZE)
@@ -173,6 +176,12 @@ public final class BackendConnector {
 
 		final ArrayDeque<String> candidates = new ArrayDeque<>();
 
+		final Set<InetSocketAddress> attempted = new HashSet<>();
+
+		ServerDisconnect loss;
+
+		Future<?> recoveryTimeout;
+
 		Session current;
 
 		Session pending;
@@ -195,7 +204,7 @@ public final class BackendConnector {
 		Session nextCandidate() {
 			while (!candidates.isEmpty()) {
 				var server = proxy.backends().get(candidates.removeFirst());
-				if (server != null)
+				if (server != null && (loss == null || attempted.add(server.address())))
 					return new Session(this, server);
 			}
 			return null;
@@ -221,6 +230,7 @@ public final class BackendConnector {
 				player.onSwitchRequest(this::switchTo);
 			}
 			client.onClose(() -> {
+				stopRecovery();
 				player.onSwitchRequest(null);
 				current.close();
 				if (pending != null)
@@ -230,8 +240,51 @@ public final class BackendConnector {
 			current.connect();
 		}
 
+		/// Keep the failed session's asset snapshot until handoff. An already approved
+		/// switch can finish normally, otherwise use each fallback address at most once.
+		void recover(FormattedMessage reason, boolean crash) {
+			loss = new ServerDisconnect(reason, crash);
+			attempted.add(current.server.address());
+			candidates.addAll(initialServers);
+			client.readEnabled(true);
+			recoveryTimeout = client.eventLoop().schedule(this::recoveryFailed, 15, TimeUnit.SECONDS);
+			if (pending != null) {
+				attempted.add(pending.server.address());
+				pending.scheduleTimeout();
+			}
+			else
+				tryFallback();
+		}
+
+		void tryFallback() {
+			pending = nextCandidate();
+			if (pending == null) {
+				recoveryFailed();
+				return;
+			}
+			pending.recoveredFrom = current.server;
+			LOGGER.info("Recovering {} from {} to {}", player, current.server.name(), pending.server.name());
+			pending.connect();
+		}
+
+		void recoveryFailed() {
+			var failure = loss;
+			stopRecovery();
+			client.disconnect(failure.reason(),
+					failure.crash() ? DisconnectErrorCode.CRASH : DisconnectErrorCode.NO_ERROR);
+		}
+
+		void stopRecovery() {
+			if (recoveryTimeout != null)
+				recoveryTimeout.cancel(false);
+			recoveryTimeout = null;
+			loss = null;
+			attempted.clear();
+			candidates.clear();
+		}
+
 		void switchTo(BackendServer target, SwitchRequest request) {
-			if (pending != null || current.switchRequest != null) {
+			if (pending != null || current.switchRequest != null || current.recoveredFrom != null) {
 				request.complete(BackendSwitchResult.IN_PROGRESS);
 				return;
 			}
@@ -249,6 +302,10 @@ public final class BackendConnector {
 		}
 
 		void forward(Packet packet) {
+			// Movement and interactions from the old world cannot be replayed on
+			// fallback.
+			if (current.closed)
+				return;
 			if (packet.id() == SwitchSetup.VIEW_RADIUS && packet instanceof UnknownPacket radius
 					&& radius.payloadSize() == Integer.BYTES)
 				viewRadius = packet;
@@ -273,6 +330,11 @@ public final class BackendConnector {
 			if (!current.playing && packet instanceof ClientReady ready && ready.gameplay()) {
 				current.playing = true;
 				player.backendReady(current.server);
+				if (current.recoveredFrom != null) {
+					player.sendMessage("Lost connection to " + current.recoveredFrom.name() + ". Moved to "
+							+ current.server.name() + ".");
+					current.recoveredFrom = null;
+				}
 				current.completeSwitch(BackendSwitchResult.CONNECTED);
 				LOGGER.info("{} ready on {}", player, current.server.name());
 			}
@@ -288,6 +350,7 @@ public final class BackendConnector {
 
 		/// No client state is changed until the destination sends JoinWorld.
 		void handoff(Packet join, List<UnknownPacket> updates) {
+			stopRecovery();
 			var previous = current;
 			pendingUpdates = updates;
 			current = pending;
@@ -317,6 +380,8 @@ public final class BackendConnector {
 
 		// Follows the destination from pending through handoff until gameplay or close.
 		private SwitchRequest switchRequest;
+
+		private BackendServer recoveredFrom;
 
 		private final BackendServer server;
 
@@ -351,16 +416,32 @@ public final class BackendConnector {
 			this.server = server;
 		}
 
+		/// During recovery leave time for another candidate if this one stalls.
+		/// The route's deadline still covers all attempts, including asset setup.
+		void scheduleTimeout() {
+			if (timeout != null)
+				timeout.cancel(false);
+			boolean connecting = setup == null;
+			int seconds = connecting ? 15 : 30;
+			if (route.loss != null && !route.candidates.isEmpty())
+				seconds = connecting ? 4 : 8;
+			timeout = client.eventLoop()
+				.schedule(() -> fail(connecting ? "Backend connection timed out." : "Backend setup timed out."),
+						seconds, TimeUnit.SECONDS);
+		}
+
 		void connect() {
-			timeout = client.eventLoop().schedule(() -> fail("Backend connection timed out."), 15, TimeUnit.SECONDS);
+			scheduleTimeout();
 			// Editors follow an already approved game session on the same backend.
 			if (player.clientType() == ClientType.EDITOR) {
 				openTransport();
 				return;
 			}
 			// A command can be awaiting this switch on the client's plugin thread.
+			var previous = route.pending == this ? route.current.server : null;
 			CompletableFuture
-				.supplyAsync(() -> player.checkBackend(server), task -> listener = Thread.startVirtualThread(task))
+				.supplyAsync(() -> player.checkBackend(server, previous, recoveredFrom != null),
+						task -> listener = Thread.startVirtualThread(task))
 				.whenCompleteAsync(this::checked, client.eventLoop());
 		}
 
@@ -381,7 +462,7 @@ public final class BackendConnector {
 				reject(FormattedMessage.text("Backend was removed."), BackendSwitchResult.UNKNOWN_BACKEND);
 				return;
 			}
-			if (route.pending == this)
+			if (switchRequest != null)
 				switchRequest.connecting();
 			openTransport();
 		}
@@ -501,7 +582,10 @@ public final class BackendConnector {
 			ready = true;
 			route.candidates.clear();
 			player.currentBackend(server);
-			client.onWritabilityChanged(() -> game.config().setAutoRead(client.gameStreamWritable()));
+			client.onWritabilityChanged(() -> {
+				if (!closed)
+					game.config().setAutoRead(client.gameStreamWritable());
+			});
 			client.readEnabled(game.isWritable());
 			game.config().setAutoRead(client.gameStreamWritable());
 			if (route.pendingUpdates == null)
@@ -613,6 +697,8 @@ public final class BackendConnector {
 				route.pending = null;
 				completeSwitch(client.active() ? result : BackendSwitchResult.DISCONNECTED, reason);
 				close();
+				if (route.loss != null && client.active())
+					route.tryFallback();
 				return;
 			}
 			var next = !ready && client.active() ? route.nextCandidate() : null;
@@ -630,6 +716,12 @@ public final class BackendConnector {
 
 		void disconnected(Cause cause, FormattedMessage reason) {
 			close(cause, reason);
+			// Before gameplay the client's active asset set is unknown. Never redirect
+			// an explicit kick or start a new connection during proxy shutdown.
+			if (playing && cause != Cause.KICKED && client.active() && route.proxy.networkManager().running()) {
+				route.recover(reason, cause == Cause.CRASH);
+				return;
+			}
 			client.disconnect(reason, cause == Cause.CRASH ? DisconnectErrorCode.CRASH : DisconnectErrorCode.NO_ERROR);
 		}
 
@@ -715,9 +807,7 @@ public final class BackendConnector {
 					if (route.pending == Session.this) {
 						setup = new SwitchSetup(route.current.assets, assets, client.eventLoop(),
 								Session.this::setupReply);
-						timeout.cancel(false);
-						timeout = client.eventLoop()
-							.schedule(() -> fail("Backend setup timed out."), 30, TimeUnit.SECONDS);
+						scheduleTimeout();
 						return;
 					}
 					if (player.clientType() == ClientType.EDITOR) {

@@ -11,13 +11,12 @@ import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
 
 /// Fired before opening a game connection to a backend. Listeners run on a virtual
-/// thread and must decide before returning. The current world stays playable while
-/// a switch is being checked.
+/// thread and must decide before returning.
 ///
 /// Cancelling a switch keeps the player on their previous backend. The built-in
 /// server command displays the cancellation reason. API requests are silent.
-/// During login the proxy tries the next configured backend, firing a new event
-/// for each attempt. If none remain, it disconnects the player with the reason.
+/// During login or recovery a cancellation skips that destination and the next
+/// candidate gets its own event.
 public final class BackendPreConnectEvent implements CancellableEvent {
 
 	private final Player player;
@@ -26,22 +25,30 @@ public final class BackendPreConnectEvent implements CancellableEvent {
 
 	private final BackendServer backend;
 
+	private final boolean recovery;
+
 	private boolean cancelled;
 
 	private FormattedMessage cancelledMessage = FormattedMessage.text("Connection blocked");
 
 	public BackendPreConnectEvent(@NotNull Player player, @Nullable BackendServer previousBackend,
 			@NotNull BackendServer backend) {
+		this(player, previousBackend, backend, false);
+	}
+
+	public BackendPreConnectEvent(@NotNull Player player, @Nullable BackendServer previousBackend,
+			@NotNull BackendServer backend, boolean recovery) {
 		this.player = Objects.requireNonNull(player, "player");
 		this.previousBackend = previousBackend;
 		this.backend = Objects.requireNonNull(backend, "backend");
+		this.recovery = recovery;
 	}
 
 	public @NotNull Player player() {
 		return player;
 	}
 
-	/// The active backend for a switch, or `null` for every login attempt.
+	/// The backend being left or recovered from, or `null` for login attempts.
 	public @Nullable BackendServer previousBackend() {
 		return previousBackend;
 	}
@@ -49,6 +56,11 @@ public final class BackendPreConnectEvent implements CancellableEvent {
 	/// The configured destination awaiting approval.
 	public @NotNull BackendServer backend() {
 		return backend;
+	}
+
+	/// True when the proxy is finding a replacement for a lost backend.
+	public boolean isRecovery() {
+		return recovery;
 	}
 
 	@Override

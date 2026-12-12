@@ -104,9 +104,9 @@ public final class ProxyPlayer implements Player {
 		currentBackend = backend;
 	}
 
-	/// Called on the destination's virtual thread while the current route stays active.
-	public BackendPreConnectEvent checkBackend(BackendServer backend) {
-		var event = new BackendPreConnectEvent(this, currentBackend, backend);
+	/// The previous destination is captured before dispatch, even if its transport closes.
+	public BackendPreConnectEvent checkBackend(BackendServer backend, BackendServer previous, boolean recovery) {
+		var event = new BackendPreConnectEvent(this, previous, backend, recovery);
 		proxy.eventBus().postEvent(event);
 		return event;
 	}
