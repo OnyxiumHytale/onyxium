@@ -12,8 +12,9 @@ import dev.onyxium.proxy.api.player.Player;
 import dev.onyxium.proxy.api.plugin.Plugin;
 import dev.onyxium.proxy.api.ui.CustomHud;
 
-/// A server directory and a shortcut back to the previous server.
-/// Use the same permission as /onyxium server for both ways to switch.
+/// Lists servers, remembers each player's previous server and shows the
+/// destination during a switch. Both travel commands use the same permission
+/// as `/onyxium server`.
 public final class ExamplePlugin extends Plugin {
 
 	private static final String SWITCH_PERMISSION = "onyxium.server";

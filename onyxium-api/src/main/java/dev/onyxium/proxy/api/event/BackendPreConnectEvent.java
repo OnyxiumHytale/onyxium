@@ -41,6 +41,7 @@ public final class BackendPreConnectEvent extends CancellableConnectionEvent {
 		this.recovery = recovery;
 	}
 
+	/// The player whose connection is awaiting approval.
 	public @NotNull Player player() {
 		return player;
 	}
@@ -60,16 +61,27 @@ public final class BackendPreConnectEvent extends CancellableConnectionEvent {
 		return recovery;
 	}
 
-	/// The HUD selected by a listener, or `null` for the native fade.
+	/// The current choice for this attempt, or `null` for Hytale's fade.
+	/// Check this before replacing a screen supplied by an earlier listener.
 	public @Nullable CustomHud transitionHud() {
 		return transitionHud;
 	}
 
-	/// Replaces the native fade with a fullscreen HUD from handoff until gameplay
-	/// resumes. Onyxium hides the built-in HUD components during the transition
-	/// and restores the destination's selection afterwards. The document must
-	/// cover the world while chunks are replaced.
-	/// Initial login and cancelled connections never show it.
+	/// Selects a loading screen for a switch or recovery. The screen appears when
+	/// the proxy hands the player over to the destination. Initial login and
+	/// attempts that end before handoff never show it.
+	///
+	/// ```java
+	/// var hud = CustomHud.fromFile("Onyxium/Example/Transition.ui", 1000);
+	/// event.setTransitionHud(hud.set("#Destination.Text", event.backend().name()));
+	/// ```
+	///
+	/// Use an opaque, full-screen background to cover the world as terrain changes.
+	/// Onyxium hides the built-in HUD during the switch. When gameplay resumes,
+	/// it removes the screen and restores the latest HUD visibility settings
+	/// before firing [BackendConnectedEvent].
+	///
+	/// @param hud the loading screen, or `null` to restore Hytale's fade
 	public void setTransitionHud(@Nullable CustomHud hud) {
 		transitionHud = hud;
 	}

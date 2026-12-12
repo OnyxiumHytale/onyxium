@@ -220,8 +220,7 @@ public final class BackendConnector {
 			this.proxy = proxy;
 		}
 
-		/// Resolve names when attempted so a removed destination cannot be revived by
-		/// fallback.
+		/// Resolve names on each attempt so recovery skips removed servers.
 		Session nextCandidate() {
 			while (!candidates.isEmpty()) {
 				var server = proxy.backends().get(candidates.removeFirst());
@@ -323,8 +322,7 @@ public final class BackendConnector {
 		}
 
 		void forward(Packet packet) {
-			// Movement and interactions from the old world cannot be replayed on
-			// fallback.
+			// Discard input from the old world while finding a replacement.
 			if (current.closed)
 				return;
 			if (current.awaitingAssetRequest && packet instanceof UnknownPacket frame
@@ -383,13 +381,7 @@ public final class BackendConnector {
 			current = pending;
 			pending = null;
 			previous.close(Cause.SWITCHED, null);
-			// Cover the old world before JoinWorld without resetting interaction hints.
-			if (current.transitionHud != null) {
-				if (current.visibleHud == null)
-					current.visibleHud = previous.visibleHud;
-				client.write(HIDE_HUD);
-				client.write(new CustomHudPacket(TRANSITION_HUD, current.transitionHud));
-			}
+			current.showTransitionHud(previous.hudVisibility);
 			client.write(join);
 			current.activate();
 		}
@@ -410,7 +402,7 @@ public final class BackendConnector {
 
 		private CustomHud transitionHud;
 
-		private Packet visibleHud;
+		private Packet hudVisibility;
 
 		private final BackendAssets assets = new BackendAssets();
 
@@ -507,13 +499,24 @@ public final class BackendConnector {
 			openTransport();
 		}
 
+		/// Cover the world before JoinWorld. Keep the previous visibility settings
+		/// as a fallback if the destination sends none of its own.
+		void showTransitionHud(Packet previousVisibility) {
+			if (transitionHud == null)
+				return;
+			if (hudVisibility == null)
+				hudVisibility = previousVisibility;
+			client.write(HIDE_HUD);
+			client.write(CustomHudPacket.show(TRANSITION_HUD, transitionHud));
+		}
+
 		void clearTransitionHud() {
-			if (transitionHud != null) {
-				client.write(new CustomHudPacket(TRANSITION_HUD, null));
-				if (visibleHud != null)
-					client.write(visibleHud);
-				transitionHud = null;
-			}
+			if (transitionHud == null)
+				return;
+			client.write(CustomHudPacket.remove(TRANSITION_HUD));
+			if (hudVisibility != null)
+				client.write(hudVisibility);
+			transitionHud = null;
 		}
 
 		/// Keep the original manifest for backend comparisons. Cache the augmented
@@ -832,8 +835,7 @@ public final class BackendConnector {
 					return;
 				if (packet instanceof ServerDisconnect(FormattedMessage reason, boolean crash)) {
 					var message = Objects.requireNonNullElse(reason, FormattedMessage.text("Backend disconnected."));
-					// Hytale's Universe.disconnectAllPLayers uses a normal disconnect for
-					// /stop.
+					// Only the message distinguishes /stop from a kick.
 					var cause = crash ? Cause.CRASH
 							: "server.general.disconnect.stoppingServer".equals(message.messageId()) ? Cause.SHUTDOWN
 									: Cause.KICKED;
@@ -847,9 +849,9 @@ public final class BackendConnector {
 					return;
 				}
 				if (ready || setup != null) {
-					// Only the last full component set is needed after the transition.
+					// Each update replaces the entire set of visible components.
 					if (packet.id() == VISIBLE_HUD_COMPONENTS) {
-						visibleHud = packet;
+						hudVisibility = packet;
 						if (transitionHud != null)
 							return;
 					}

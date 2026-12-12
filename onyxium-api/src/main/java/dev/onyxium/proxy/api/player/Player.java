@@ -14,19 +14,13 @@ import dev.onyxium.proxy.api.ui.CustomHud;
 /// An authenticated player's identity and connection to the proxy.
 public interface Player extends CommandSource {
 
-	/// Returns the player's verified UUID.
-	///
-	/// @return the authenticated account's UUID
+	/// The account UUID verified during authentication.
 	UUID uuid();
 
-	/// Returns the player's verified username.
-	///
-	/// @return the username established during authentication
+	/// The username verified during authentication.
 	String username();
 
-	/// Returns the client's remote socket address.
-	///
-	/// @return the address of the client's connection to the proxy
+	/// The remote address of the client connected to the proxy.
 	SocketAddress remoteAddress();
 
 	/// The backend that acknowledged forwarding. Empty during login and after disconnect.
@@ -65,39 +59,41 @@ public interface Player extends CommandSource {
 		return switchBackend(backend.name());
 	}
 
-	/// Returns whether the client's connection is currently active.
-	///
-	/// @return `true` if the connection is active
+	/// Whether the client connection is still open.
 	boolean active();
 
 	/// Schedules disconnection with a formatted reason. Safe to call from any thread.
-	///
-	/// @param reason the message to display to the player
 	void disconnect(@NotNull FormattedMessage reason);
 
 	/// Schedules disconnection with a plain-text reason. Safe to call from any thread.
-	///
-	/// @param reason the message to display to the player
 	default void disconnect(@NotNull String reason) {
 		disconnect(FormattedMessage.text(reason));
 	}
 
-	/// Schedules message delivery with Hytale formatting intact. Safe to call from any thread.
-	///
-	/// @param message the message to send to the player
+	/// Sends a message with Hytale formatting intact. Safe to call from any thread.
 	@Override
 	void sendMessage(@NotNull FormattedMessage message);
 
-	/// Shows or replaces a HUD layer after the player has entered gameplay.
-	/// Use a non-blank, plugin-specific ID of up to 128 characters, such as
-	/// `example.status`. Calls before the first gameplay acknowledgement are ignored.
+	/// Shows a HUD for this player, replacing any layer with the same ID.
+	/// Plugins share the player's layer IDs, so prefix yours with your plugin name.
+	/// Use [BackendConnectedEvent][dev.onyxium.proxy.api.event.BackendConnectedEvent]
+	/// to show a HUD on join. Calls before the first gameplay acknowledgement are ignored.
+	///
+	/// HUD operations run on the connection's event loop and can be called from any thread.
+	/// For a loading screen that clears itself, use
+	/// [setTransitionHud][dev.onyxium.proxy.api.event.BackendPreConnectEvent#setTransitionHud].
+	///
+	/// @param id a non-blank layer ID of up to 128 characters, such as `example.status`
+	/// @param hud the layout, drawing order and initial property values
 	void showHud(@NotNull String id, @NotNull CustomHud hud);
 
-	/// Sets one property on a visible layer without replacing its layout. Accepts
-	/// strings, booleans, ints, floats and doubles. Unknown layer IDs are ignored.
+	/// Changes one property without reloading the layout or changing its drawing order.
+	/// For example, `player.updateHud("example.status", "#Status.Text", "Ready")`.
+	/// Uses the same selectors and value types as [CustomHud#set].
+	/// If the layer is absent, the update is ignored.
 	void updateHud(@NotNull String id, @NotNull String selector, @NotNull Object value);
 
-	/// Clears only the named proxy HUD layer. Safe from any thread.
+	/// Removes the layer created by [#showHud]. Does nothing if the layer is absent.
 	void removeHud(@NotNull String id);
 
 }

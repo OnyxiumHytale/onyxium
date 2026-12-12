@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
 import com.github.luben.zstd.Zstd;
@@ -33,26 +34,32 @@ final class PluginAssets {
 		var names = new HashSet<String>();
 		for (var path : jars) {
 			try (var jar = new JarFile(path.toFile())) {
-				for (var entry : jar.stream()
-					.filter(e -> !e.isDirectory() && e.getName().startsWith("Common/UI/Custom/"))
-					.toList()) {
+				var entries = jar.entries();
+				while (entries.hasMoreElements()) {
+					var entry = entries.nextElement();
+					if (entry.isDirectory() || !entry.getName().startsWith("Common/UI/Custom/"))
+						continue;
 					var name = entry.getName().substring("Common/".length());
-					if (name.contains("../") || name.contains("\\")
-							|| name.getBytes(StandardCharsets.UTF_8).length > 512)
-						throw new IllegalArgumentException("Invalid UI asset path: " + name);
 					if (!names.add(name))
 						throw new IllegalArgumentException("Duplicate plugin UI asset: " + name);
-					try (var input = jar.getInputStream(entry)) {
-						var bytes = input.readAllBytes();
-						var hash = HexFormat.of().formatHex(CommonAssets.sha256().digest(bytes));
-						var asset = new Asset(name, hash);
-						resources.put(asset, packets(asset, bytes));
-					}
+					load(jar, entry, name);
 				}
 			}
 			catch (IOException e) {
 				throw new UncheckedIOException("Could not load UI assets from " + path, e);
 			}
+		}
+	}
+
+	/// Prepare the packets once at startup so logins share the compressed data.
+	private void load(JarFile jar, JarEntry entry, String name) throws IOException {
+		if (name.contains("../") || name.contains("\\") || name.getBytes(StandardCharsets.UTF_8).length > 512)
+			throw new IllegalArgumentException("Invalid UI asset path: " + name);
+		try (var input = jar.getInputStream(entry)) {
+			var bytes = input.readAllBytes();
+			var hash = HexFormat.of().formatHex(CommonAssets.sha256().digest(bytes));
+			var asset = new Asset(name, hash);
+			resources.put(asset, packets(asset, bytes));
 		}
 	}
 
@@ -86,6 +93,7 @@ final class PluginAssets {
 			if (sent.isEmpty())
 				return request;
 			requested.removeIf(sent::contains);
+			// The backend only triggers a rebuild when it sends files of its own.
 			if (requested.isEmpty())
 				send.accept(SwitchSetup.frame(CommonAssets.REBUILD));
 			return CommonAssets.files(CommonAssets.REQUEST, requested);
@@ -95,7 +103,6 @@ final class PluginAssets {
 		}
 	}
 
-	/// Hash and compress each file once at startup, away from the connection event loop.
 	private static List<UnknownPacket> packets(Asset file, byte[] bytes) {
 		var frames = new ArrayList<UnknownPacket>();
 		var buf = Unpooled.buffer();

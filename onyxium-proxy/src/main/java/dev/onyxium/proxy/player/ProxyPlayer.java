@@ -250,7 +250,7 @@ public final class ProxyPlayer implements Player {
 		connection.eventLoop().execute(() -> {
 			if (active() && lastPlayed != null) {
 				hudOrders.put(key, hud.zOrder());
-				connection.write(new CustomHudPacket(key, hud));
+				connection.write(CustomHudPacket.show(key, hud));
 			}
 		});
 	}
@@ -262,7 +262,7 @@ public final class ProxyPlayer implements Player {
 		connection.eventLoop().execute(() -> {
 			var order = hudOrders.get(key);
 			if (active() && order != null)
-				connection.write(new CustomHudPacket(key, order, null, List.of(property)));
+				connection.write(CustomHudPacket.update(key, order, property));
 		});
 	}
 
@@ -271,7 +271,7 @@ public final class ProxyPlayer implements Player {
 		var key = hudKey(id);
 		connection.eventLoop().execute(() -> {
 			if (active() && hudOrders.remove(key) != null)
-				connection.write(new CustomHudPacket(key, null));
+				connection.write(CustomHudPacket.remove(key));
 		});
 	}
 
