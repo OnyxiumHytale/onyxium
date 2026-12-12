@@ -21,6 +21,8 @@ final class BackendAssets {
 
 	private static final int MAX_TABLE_BYTES = 64 * 1024 * 1024;
 
+	private static final int BLOCK_TYPES = 40, FLUIDS = 83;
+
 	private static final byte INIT = 0, ADD_OR_UPDATE = 1, REMOVE = 2;
 
 	private final Map<Integer, CRC32C> checksums = new HashMap<>();
@@ -37,6 +39,15 @@ final class BackendAssets {
 
 	int revision() {
 		return revision;
+	}
+
+	/// Chunks reference numeric block and fluid IDs. A common file rebuild can
+	/// also replace their models and textures without changing either table.
+	static boolean affectsTerrain(UnknownPacket update) {
+		return switch (update.id()) {
+			case BLOCK_TYPES, FLUIDS, CommonAssets.REBUILD -> true;
+			default -> false;
+		};
 	}
 
 	void record(Packet packet, boolean switching) {

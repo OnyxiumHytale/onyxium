@@ -51,6 +51,8 @@ import dev.onyxium.proxy.io.packet.PacketEncoder;
 import dev.onyxium.proxy.io.packet.UnknownPacket;
 import dev.onyxium.proxy.io.packet.auth.AuthGrant;
 import dev.onyxium.proxy.io.packet.auth.Connect;
+import dev.onyxium.proxy.io.packet.connection.Ping;
+import dev.onyxium.proxy.io.packet.connection.Pong;
 import dev.onyxium.proxy.io.packet.connection.ServerDisconnect;
 import dev.onyxium.proxy.io.packet.handler.AuthenticatedPacketHandler;
 import dev.onyxium.proxy.io.packet.handler.ForwardingPacketHandler;
@@ -173,10 +175,17 @@ public final class BackendConnector {
 					return;
 				if (worlds != null)
 					worlds.reset();
-				pendingUpdates.forEach(client::write);
+				var updates = pendingUpdates;
 				pendingUpdates = null;
-				current.releaseServerStreams();
+				updates.forEach(client::write);
+				if (updates.stream().anyMatch(BackendAssets::affectsTerrain))
+					current.awaitTerrainTick();
+				else
+					current.releaseServerStreams();
 			}
+			if (packet instanceof Pong pong && pong.type() == Pong.TICK && current.terrainPing != null
+					&& pong.pingId() == current.terrainPing.pingId())
+				current.releaseServerStreams();
 			if (!current.playing && packet instanceof ClientReady ready && ready.gameplay()) {
 				current.playing = true;
 				player.backendReady(current.server);
@@ -232,6 +241,10 @@ public final class BackendConnector {
 		private final BackendServer server;
 
 		private Future<?> timeout;
+
+		private Future<?> terrainTimeout;
+
+		private Ping terrainPing;
 
 		private Thread listener;
 
@@ -445,7 +458,7 @@ public final class BackendConnector {
 			if (closed || pendingServerStreams.size() >= 8) {
 				stream.close();
 			}
-			else if (ready && route.pendingUpdates == null) {
+			else if (ready && route.pendingUpdates == null && terrainTimeout == null) {
 				forwardStream(stream);
 			}
 			else {
@@ -453,9 +466,23 @@ public final class BackendConnector {
 			}
 		}
 
-		/// The chunk and map streams are independent of JoinWorld's game stream.
-		/// Keep them paused until their clear packets have been queued.
+		/// Chunk packets can overtake block definitions on the independent game stream.
+		/// Let the backend join the player and send its regular pings. The first tick
+		/// reply after the updates puts a client game tick between them and terrain.
+		void awaitTerrainTick() {
+			// A backend without normal ping traffic must not leave the client faded out.
+			terrainTimeout = client.eventLoop().schedule(() -> {
+				LOGGER.warn("No client tick after terrain updates for {} on {}", player, server.name());
+				releaseServerStreams();
+			}, 10, TimeUnit.SECONDS);
+		}
+
 		void releaseServerStreams() {
+			if (terrainTimeout != null) {
+				terrainTimeout.cancel(false);
+				terrainTimeout = null;
+				terrainPing = null;
+			}
 			pendingServerStreams.forEach(this::forwardStream);
 			pendingServerStreams.clear();
 		}
@@ -540,6 +567,8 @@ public final class BackendConnector {
 			completeSwitch(client.active() ? BackendSwitchResult.FAILED : BackendSwitchResult.DISCONNECTED);
 			if (listener != null)
 				listener.interrupt();
+			if (terrainTimeout != null)
+				terrainTimeout.cancel(false);
 			if (timeout != null)
 				timeout.cancel(false);
 			if (backend != null)
@@ -619,6 +648,8 @@ public final class BackendConnector {
 					fail("Unexpected backend authentication packet.");
 					return;
 				}
+				if (terrainTimeout != null && terrainPing == null && packet instanceof Ping ping)
+					terrainPing = ping;
 				client.write(packet);
 				context.channel().config().setAutoRead(client.gameStreamWritable());
 			}

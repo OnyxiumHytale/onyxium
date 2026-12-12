@@ -34,7 +34,7 @@ final class CommonAssets {
 
 	static final int REMOVE = 27;
 
-	private static final int REBUILD = 28;
+	static final int REBUILD = 28;
 
 	private UnknownPacket settings;
 

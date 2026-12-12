@@ -8,6 +8,9 @@ import io.netty.handler.codec.CorruptedFrameException;
 import dev.onyxium.proxy.io.packet.Packet;
 
 public record Pong(int pingId, Instant time, int type, short packetQueueSize) implements Packet {
+
+	public static final int TICK = 2;
+
 	public static Pong deserialize(ByteBuf buf) {
 		var id = buf.readIntLE();
 		var seconds = buf.readLongLE();
@@ -16,7 +19,7 @@ public record Pong(int pingId, Instant time, int type, short packetQueueSize) im
 			throw new CorruptedFrameException("Invalid instant");
 		}
 		var packet = new Pong(id, Instant.ofEpochSecond(seconds, nanos), buf.readUnsignedByte(), buf.readShortLE());
-		if (packet.type < 0 || packet.type > 2)
+		if (packet.type < 0 || packet.type > TICK)
 			throw new CorruptedFrameException("Invalid pong type");
 		return packet;
 	}
