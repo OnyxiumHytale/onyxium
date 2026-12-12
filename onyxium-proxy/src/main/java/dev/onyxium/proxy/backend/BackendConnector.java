@@ -349,6 +349,8 @@ public final class BackendConnector implements AutoCloseable {
 			if (pendingUpdates != null) {
 				if (!(packet instanceof ClientReady ready) || !ready.chunks())
 					return;
+				// Include time spent draining asset updates to a slow client.
+				current.scheduleTimeout(120, "Timed out waiting for gameplay to resume.");
 				if (worlds != null)
 					worlds.reset();
 				var updates = pendingUpdates;
@@ -371,6 +373,7 @@ public final class BackendConnector implements AutoCloseable {
 					&& pong.pingId() == current.terrainPing.pingId())
 				current.releaseServerStreams();
 			if (!current.playing && packet instanceof ClientReady ready && ready.gameplay()) {
+				current.timeout.cancel(false);
 				current.playing = true;
 				current.clearTransitionHud();
 				player.backendReady(current.server);
@@ -476,15 +479,17 @@ public final class BackendConnector implements AutoCloseable {
 		/// During recovery leave time for another candidate if this one stalls.
 		/// The route's deadline still covers all attempts, including asset setup.
 		void scheduleTimeout() {
-			if (timeout != null)
-				timeout.cancel(false);
-			boolean connecting = setup == null;
-			int seconds = connecting ? 15 : 30;
+			var connecting = setup == null;
+			var seconds = connecting ? 15 : 30;
 			if (route.loss != null && !route.candidates.isEmpty())
 				seconds = connecting ? 4 : 8;
-			timeout = client.eventLoop()
-				.schedule(() -> fail(connecting ? "Backend connection timed out." : "Backend setup timed out."),
-						seconds, TimeUnit.SECONDS);
+			scheduleTimeout(seconds, connecting ? "Backend connection timed out." : "Backend setup timed out.");
+		}
+
+		void scheduleTimeout(int seconds, String message) {
+			if (timeout != null)
+				timeout.cancel(false);
+			timeout = client.eventLoop().schedule(() -> fail(message), seconds, TimeUnit.SECONDS);
 		}
 
 		void connect() {
@@ -763,7 +768,10 @@ public final class BackendConnector implements AutoCloseable {
 		}
 
 		void activate() {
-			timeout.cancel(false);
+			if (route.pendingUpdates == null)
+				timeout.cancel(false);
+			else
+				scheduleTimeout(30, "Timed out waiting for the world transition.");
 			ready = true;
 			route.candidates.clear();
 			player.currentBackend(server);
