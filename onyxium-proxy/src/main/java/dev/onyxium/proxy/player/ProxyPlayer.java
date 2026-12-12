@@ -2,6 +2,7 @@ package dev.onyxium.proxy.player;
 
 import module java.base;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -125,23 +126,10 @@ public final class ProxyPlayer implements Player {
 	}
 
 	@Override
-	public CompletionStage<BackendSwitchResult> switchBackend(@NotNull String name) {
-		var result = new CompletableFuture<BackendSwitchResult>();
-		switchBackend(name, new SwitchRequest(() -> {}, (status, _) -> result.complete(status)));
-		// Plugin continuations must never block the shared QUIC event loop.
-		return result.thenApplyAsync(Function.identity(), Thread::startVirtualThread);
-	}
-
-	/// Only the command needs progress and the formatted reason for rejection.
-	/// These callbacks can run on the connection loop and must not block.
-	public record SwitchRequest(Runnable connecting, BiConsumer<BackendSwitchResult, FormattedMessage> finished) {
-		public void complete(BackendSwitchResult result) {
-			finished.accept(result, null);
-		}
-	}
-
-	public void switchBackend(String name, SwitchRequest request) {
+	public void switchBackend(@NotNull String name, @Nullable Runnable onConnecting,
+			@NotNull BiConsumer<BackendSwitchResult, @Nullable FormattedMessage> onComplete) {
 		var target = proxy.backends().get(Objects.requireNonNull(name, "name"));
+		var request = new SwitchRequest(onConnecting, Objects.requireNonNull(onComplete, "onComplete"));
 		if (target == null) {
 			request.complete(BackendSwitchResult.UNKNOWN_BACKEND);
 			return;
@@ -164,6 +152,42 @@ public final class ProxyPlayer implements Player {
 
 	public void onSwitchRequest(BiConsumer<BackendServer, SwitchRequest> handler) {
 		switchRequest = handler;
+	}
+
+	/// Serialize callbacks for one request without running plugin code on the QUIC loop.
+	public static final class SwitchRequest {
+
+		private final Runnable onConnecting;
+
+		private final BiConsumer<BackendSwitchResult, FormattedMessage> onComplete;
+
+		private CompletableFuture<Void> progress = CompletableFuture.completedFuture(null);
+
+		private SwitchRequest(Runnable onConnecting, BiConsumer<BackendSwitchResult, FormattedMessage> onComplete) {
+			this.onConnecting = onConnecting;
+			this.onComplete = onComplete;
+		}
+
+		public void connecting() {
+			if (onConnecting != null)
+				progress = CompletableFuture.runAsync(onConnecting, Thread::startVirtualThread);
+		}
+
+		public void complete(BackendSwitchResult result) {
+			complete(result, null);
+		}
+
+		public void complete(BackendSwitchResult result, FormattedMessage reason) {
+			progress.handleAsync((_, failure) -> {
+				if (failure != null)
+					LOGGER.warn("Backend switch progress callback failed", failure);
+				onComplete.accept(result, reason);
+				return null;
+			}, Thread::startVirtualThread).exceptionally(failure -> {
+				LOGGER.warn("Backend switch completion callback failed", failure);
+				return null;
+			});
+		}
 	}
 
 	@Override

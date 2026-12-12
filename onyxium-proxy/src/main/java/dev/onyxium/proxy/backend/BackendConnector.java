@@ -286,7 +286,7 @@ public final class BackendConnector {
 				return;
 			}
 			if (route.pending == this)
-				switchRequest.connecting().run();
+				switchRequest.connecting();
 			openTransport();
 		}
 
@@ -499,7 +499,7 @@ public final class BackendConnector {
 			if (switchRequest != null) {
 				var request = switchRequest;
 				switchRequest = null;
-				request.finished().accept(result, reason);
+				request.complete(result, reason);
 			}
 		}
 

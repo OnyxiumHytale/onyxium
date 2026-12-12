@@ -2,6 +2,7 @@ package dev.onyxium.proxy.api.player;
 
 import module java.base;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.backend.BackendSwitchResult;
@@ -39,7 +40,23 @@ public interface Player extends CommandSource {
 	///
 	/// @see dev.onyxium.proxy.api.event.BackendPreConnectEvent
 	/// @see dev.onyxium.proxy.api.event.BackendConnectedEvent
-	CompletionStage<BackendSwitchResult> switchBackend(@NotNull String name);
+	default CompletionStage<BackendSwitchResult> switchBackend(@NotNull String name) {
+		var result = new CompletableFuture<BackendSwitchResult>();
+		switchBackend(name, null, (status, _) -> result.complete(status));
+		return result.minimalCompletionStage();
+	}
+
+	/// Requests the same silent switch with callbacks for caller-controlled feedback.
+	/// Callbacks run in order on virtual threads without blocking the connection.
+	///
+	/// @param name the configured backend name
+	/// @param onConnecting runs only after approval, when the connection starts.
+	///                     Pass `null` to skip progress notifications.
+	/// @param onComplete receives the final result once, even for rejected requests.
+	///                   The reason is the plugin's message for cancellation, a failure
+	///                   detail when available, or `null` otherwise.
+	void switchBackend(@NotNull String name, @Nullable Runnable onConnecting,
+			@NotNull BiConsumer<BackendSwitchResult, @Nullable FormattedMessage> onComplete);
 
 	/// Resolves the destination by name so forwarding always uses the configured address.
 	default CompletionStage<BackendSwitchResult> switchBackend(@NotNull BackendServer backend) {

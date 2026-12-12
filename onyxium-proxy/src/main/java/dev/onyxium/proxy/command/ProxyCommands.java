@@ -9,7 +9,6 @@ import dev.onyxium.proxy.api.command.ConsoleSource;
 import dev.onyxium.proxy.api.command.Greedy;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
-import dev.onyxium.proxy.player.ProxyPlayer;
 
 public final class ProxyCommands {
 
@@ -36,9 +35,8 @@ public final class ProxyCommands {
 	}
 
 	@Command(name = "onyxium server", permission = "onyxium.server", description = "Switch to a configured backend.")
-	public void server(ProxyPlayer player, String id) {
-		Runnable connecting = () -> player.sendMessage("Connecting to " + id + "...");
-		player.switchBackend(id, new ProxyPlayer.SwitchRequest(connecting, (result, reason) -> {
+	public void server(Player player, String id) {
+		player.switchBackend(id, () -> player.sendMessage("Connecting to " + id + "..."), (result, reason) -> {
 			switch (result) {
 				case CONNECTED -> player.sendMessage("Connected to " + id + ".");
 				case CANCELLED -> player.sendMessage(reason);
@@ -52,7 +50,7 @@ public final class ProxyCommands {
 					.ifPresent(backend -> player.sendMessage("You are already on " + backend.name() + "."));
 				case NOT_READY, IN_PROGRESS -> player.sendMessage("A server connection is already in progress.");
 			}
-		}));
+		});
 	}
 
 	@Command(name = "onyxium stop", permission = "onyxium.stop", description = "Shuts down the proxy")
