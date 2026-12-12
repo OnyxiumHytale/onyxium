@@ -9,6 +9,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -351,13 +352,21 @@ public final class BackendConnector implements AutoCloseable {
 				if (worlds != null)
 					worlds.reset();
 				var updates = pendingUpdates;
-				pendingUpdates = null;
-				updates.forEach(client::write);
-				if (updates.stream().anyMatch(BackendAssets::affectsTerrain))
-					current.awaitTerrainTick();
-				else
-					current.releaseServerStreams();
+				current.writeAssets(updates, () -> {
+					// Keep chunks gated until the definitions have been sent.
+					pendingUpdates = null;
+					if (updates.stream().anyMatch(BackendAssets::affectsTerrain))
+						current.awaitTerrainTick();
+					else
+						current.releaseServerStreams();
+					forwardGameplay(ready);
+				});
+				return;
 			}
+			forwardGameplay(packet);
+		}
+
+		void forwardGameplay(Packet packet) {
 			if (packet instanceof Pong pong && pong.type() == Pong.TICK && current.terrainPing != null
 					&& pong.pingId() == current.terrainPing.pingId())
 				current.releaseServerStreams();
@@ -410,6 +419,13 @@ public final class BackendConnector implements AutoCloseable {
 		private boolean awaitingAssetRequest;
 
 		private boolean preparingAssets;
+
+		private record AssetBatch(Iterator<UnknownPacket> packets, Runnable complete) {
+		}
+
+		private AssetBatch batch;
+
+		private boolean drainScheduled;
 
 		private CustomHud transitionHud;
 
@@ -550,10 +566,8 @@ public final class BackendConnector implements AutoCloseable {
 		}
 
 		void prepareRequest(UnknownPacket request) {
-			prepareAssets(workers.submit(() -> pluginAssets.prepare(request)), response -> {
-				response.local().forEach(client::write);
-				send(response.upstream());
-			});
+			prepareAssets(workers.submit(() -> pluginAssets.prepare(request)),
+					response -> writeAssets(response.local(), () -> send(response.upstream())));
 		}
 
 		/// Hold both game streams until the replacement packet is queued. A late
@@ -580,14 +594,61 @@ public final class BackendConnector implements AutoCloseable {
 			}, client.eventLoop());
 		}
 
+		/// Only one transfer can be active. Pause decoded input on both sides so
+		/// later frames cannot overtake a partially written batch.
+		void writeAssets(List<UnknownPacket> packets, Runnable complete) {
+			if (packets.isEmpty()) {
+				complete.run();
+				return;
+			}
+			batch = new AssetBatch(packets.iterator(), complete);
+			updateReads();
+			drainAssets();
+		}
+
+		void drainAssets() {
+			// Yield between bursts of small frames, even on a fast connection.
+			for (var sent = 0; batch != null && client.gameStreamWritable(); sent++) {
+				if (!batch.packets().hasNext()) {
+					var complete = batch.complete();
+					batch = null;
+					complete.run();
+					updateReads();
+					return;
+				}
+				if (sent == 64) {
+					scheduleDrain();
+					return;
+				}
+				client.write(batch.packets().next());
+			}
+		}
+
+		/// Netty can signal writability from inside a write. Resume after it returns.
+		void scheduleDrain() {
+			if (drainScheduled)
+				return;
+			drainScheduled = true;
+			client.eventLoop().execute(() -> {
+				drainScheduled = false;
+				drainAssets();
+			});
+		}
+
+		void clientWritabilityChanged() {
+			if (batch != null && client.gameStreamWritable())
+				scheduleDrain();
+			else
+				updateReads();
+		}
+
 		void updateReads() {
 			if (closed || !ready)
 				return;
-			game.config().setAutoRead(!preparingAssets && client.gameStreamWritable());
-			// Enabling reads can synchronously deliver buffered frames and close this
-			// session.
+			game.config().setAutoRead(!preparingAssets && batch == null && client.gameStreamWritable());
+			// Restoring reads can deliver buffered packets immediately.
 			if (!closed)
-				client.readEnabled(!preparingAssets && game.isWritable());
+				client.readEnabled(!preparingAssets && batch == null && game.isWritable());
 		}
 
 		void openTransport() {
@@ -706,7 +767,7 @@ public final class BackendConnector implements AutoCloseable {
 			ready = true;
 			route.candidates.clear();
 			player.currentBackend(server);
-			client.onWritabilityChanged(this::updateReads);
+			client.onWritabilityChanged(this::clientWritabilityChanged);
 			updateReads();
 			if (route.pendingUpdates == null)
 				releaseServerStreams();
@@ -854,6 +915,7 @@ public final class BackendConnector implements AutoCloseable {
 		void close(Cause cause, FormattedMessage reason) {
 			boolean firstClose = !closed;
 			closed = true;
+			batch = null;
 			if (firstClose && ready && player.clientType() == ClientType.GAME) {
 				clearTransitionHud();
 				if (route.current == this)
