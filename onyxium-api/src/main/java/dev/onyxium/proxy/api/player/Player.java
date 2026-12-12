@@ -37,6 +37,7 @@ public interface Player extends CommandSource {
 	/// The returned stage reports [BackendSwitchResult#CONNECTED] only once the
 	/// client confirms gameplay. Cancelling a dependent future does not stop the switch.
 	///
+	/// @see dev.onyxium.proxy.api.event.BackendPreConnectEvent
 	/// @see dev.onyxium.proxy.api.event.BackendConnectedEvent
 	CompletionStage<BackendSwitchResult> switchBackend(@NotNull String name);
 

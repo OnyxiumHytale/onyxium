@@ -18,6 +18,9 @@ public enum BackendSwitchResult {
 	/// Another switch is still connecting or loading the destination world.
 	IN_PROGRESS,
 
+	/// A plugin denied this switch before the proxy contacted the destination.
+	CANCELLED,
+
 	/// The player left the proxy before the request completed.
 	DISCONNECTED,
 

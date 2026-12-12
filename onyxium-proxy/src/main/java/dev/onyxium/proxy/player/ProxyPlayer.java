@@ -9,6 +9,7 @@ import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.backend.BackendSwitchResult;
 import dev.onyxium.proxy.api.event.BackendConnectedEvent;
+import dev.onyxium.proxy.api.event.BackendPreConnectEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
 import dev.onyxium.proxy.auth.AuthenticatedProfile;
@@ -89,6 +90,13 @@ public final class ProxyPlayer implements Player {
 			editor.disconnect(FormattedMessage.text("Your game left this backend."));
 		editors.clear();
 		currentBackend = backend;
+	}
+
+	/// Called on the destination's virtual thread while the current route stays active.
+	public BackendPreConnectEvent checkBackend(BackendServer backend) {
+		var event = new BackendPreConnectEvent(this, currentBackend, backend);
+		proxy.eventBus().postEvent(event);
+		return event;
 	}
 
 	/// Capture both destinations on the event loop before notifying plugins.

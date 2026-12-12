@@ -39,6 +39,7 @@ import dev.onyxium.forwarding.ForwardingToken;
 import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.backend.BackendSwitchResult;
 import dev.onyxium.proxy.api.command.CommandDispatcher;
+import dev.onyxium.proxy.api.event.BackendPreConnectEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.io.QuicTransportParameters;
 import dev.onyxium.proxy.io.connection.DisconnectErrorCode;
@@ -155,7 +156,6 @@ public final class BackendConnector {
 				result.complete(BackendSwitchResult.ALREADY_CONNECTED);
 				return;
 			}
-			player.sendMessage("Connecting to " + target.name() + "...");
 			pending = new Session(this, target, -1);
 			pending.switchResult = result;
 			pending.connect();
@@ -232,6 +232,8 @@ public final class BackendConnector {
 
 		private Future<?> timeout;
 
+		private Thread listener;
+
 		private final List<QuicStreamChannel> pendingServerStreams = new ArrayList<>();
 
 		private final List<QuicStreamChannel> pendingClientStreams = new ArrayList<>();
@@ -258,6 +260,36 @@ public final class BackendConnector {
 
 		void connect() {
 			timeout = client.eventLoop().schedule(() -> fail("Backend connection timed out."), 15, TimeUnit.SECONDS);
+			// Editors follow an already approved game session on the same backend.
+			if (player.clientType() == ClientType.EDITOR) {
+				openTransport();
+				return;
+			}
+			// A command can be awaiting this switch on the client's plugin thread.
+			CompletableFuture
+				.supplyAsync(() -> player.checkBackend(server), task -> listener = Thread.startVirtualThread(task))
+				.whenCompleteAsync(this::checked, client.eventLoop());
+		}
+
+		void checked(BackendPreConnectEvent event, Throwable failure) {
+			listener = null;
+			if (closed || !client.active())
+				return;
+			if (failure != null) {
+				LOGGER.warn("Backend pre-connect listener failed for {} on {}", player, server.name(), failure);
+				fail("Could not check backend access.");
+				return;
+			}
+			if (event.isCancelled()) {
+				reject(event.getCancelledMessage(), BackendSwitchResult.CANCELLED);
+				return;
+			}
+			if (route.pending == this)
+				player.sendMessage("Connecting to " + server.name() + "...");
+			openTransport();
+		}
+
+		void openTransport() {
 			var codec = new QuicClientCodecBuilder().sslContext(ssl)
 				.maxIdleTimeout(30, TimeUnit.SECONDS)
 				.initialMaxData(QuicTransportParameters.CONNECTION_BUFFER_SIZE)
@@ -469,10 +501,17 @@ public final class BackendConnector {
 			if (closed)
 				return;
 			LOGGER.debug("Backend connection to {} for {}: {}", server.name(), player, message);
+			if (route.pending == this)
+				message = "Could not switch to " + server.name() + ". " + message;
+			reject(FormattedMessage.text(message), BackendSwitchResult.FAILED);
+		}
+
+		void reject(FormattedMessage reason, BackendSwitchResult result) {
 			if (route.pending == this) {
 				route.pending = null;
+				completeSwitch(client.active() ? result : BackendSwitchResult.DISCONNECTED);
 				close();
-				player.sendMessage("Could not switch to " + server.name() + ". " + message);
+				player.sendMessage(reason);
 				return;
 			}
 			if (!ready && index >= 0 && client.active() && index + 1 < servers.size()) {
@@ -486,7 +525,7 @@ public final class BackendConnector {
 				return;
 			}
 			close();
-			client.disconnect(FormattedMessage.text(message), DisconnectErrorCode.NO_ERROR);
+			client.disconnect(reason, DisconnectErrorCode.NO_ERROR);
 		}
 
 		/// Also runs for late bind/connect completions so closing a client cannot leak a
@@ -496,6 +535,8 @@ public final class BackendConnector {
 				player.currentBackend(null);
 			closed = true;
 			completeSwitch(client.active() ? BackendSwitchResult.FAILED : BackendSwitchResult.DISCONNECTED);
+			if (listener != null)
+				listener.interrupt();
 			if (timeout != null)
 				timeout.cancel(false);
 			if (backend != null)
