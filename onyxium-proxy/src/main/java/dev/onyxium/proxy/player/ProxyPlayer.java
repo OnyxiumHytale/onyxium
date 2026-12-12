@@ -2,10 +2,13 @@ package dev.onyxium.proxy.player;
 
 import module java.base;
 import org.jetbrains.annotations.NotNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.backend.BackendSwitchResult;
+import dev.onyxium.proxy.api.event.BackendConnectedEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
 import dev.onyxium.proxy.auth.AuthenticatedProfile;
@@ -20,9 +23,13 @@ import dev.onyxium.proxy.io.packet.chat.ServerMessage;
 /// Created only after mutual authentication and the optional password challenge succeed.
 public final class ProxyPlayer implements Player {
 
+	private static final Logger LOGGER = LoggerFactory.getLogger(ProxyPlayer.class);
+
 	private final ProxyServer proxy;
 
 	private volatile BackendServer currentBackend;
+
+	private BackendServer lastPlayed;
 
 	private final Set<ProxyPlayer> editors = new HashSet<>();
 
@@ -82,6 +89,21 @@ public final class ProxyPlayer implements Player {
 			editor.disconnect(FormattedMessage.text("Your game left this backend."));
 		editors.clear();
 		currentBackend = backend;
+	}
+
+	/// Capture both destinations on the event loop before notifying plugins.
+	public void backendReady(BackendServer backend) {
+		sendMessage("Connected to " + backend.name() + ".");
+		var event = new BackendConnectedEvent(this, lastPlayed, backend);
+		lastPlayed = backend;
+		Thread.startVirtualThread(() -> {
+			try {
+				proxy.eventBus().postEvent(event);
+			}
+			catch (RuntimeException exception) {
+				LOGGER.warn("Backend connection listener failed for {}", this, exception);
+			}
+		});
 	}
 
 	/// Both connections share the proxy listener's event loop. Pin the editor to

@@ -178,7 +178,7 @@ public final class BackendConnector {
 			}
 			if (!current.playing && packet instanceof ClientReady ready && ready.gameplay()) {
 				current.playing = true;
-				player.sendMessage("Connected to " + current.server.name() + ".");
+				player.backendReady(current.server);
 				current.completeSwitch(BackendSwitchResult.CONNECTED);
 				LOGGER.info("{} ready on {}", player, current.server.name());
 			}

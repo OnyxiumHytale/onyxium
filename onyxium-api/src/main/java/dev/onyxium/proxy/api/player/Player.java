@@ -36,6 +36,8 @@ public interface Player extends CommandSource {
 	/// The current backend changes at handoff, before the client finishes loading.
 	/// The returned stage reports [BackendSwitchResult#CONNECTED] only once the
 	/// client confirms gameplay. Cancelling a dependent future does not stop the switch.
+	///
+	/// @see dev.onyxium.proxy.api.event.BackendConnectedEvent
 	CompletionStage<BackendSwitchResult> switchBackend(@NotNull String name);
 
 	/// Resolves the destination by name so forwarding always uses the configured address.
