@@ -57,7 +57,7 @@ Gradle runs the tests and formatting checks and writes each module's JARs to its
 | [Permissions](onyxium-permissions/) | `onyxium-permissions-<version>.jar` | Proxy's `plugins/` directory (optional) |
 | [Example](onyxium-example-plugin/) | `onyxium-example-plugin-<version>.jar` | Proxy's `plugins/` directory (optional) |
 
-You can also download all four JARs from **Artifacts** on a successful [GitHub Actions build](https://github.com/oskarscot/onyxium/actions/workflows/build.yml?query=branch%3Amain).
+Find all four JARs on [GitHub Releases](https://github.com/oskarscot/onyxium/releases). For a development build, open a successful [GitHub Actions run](https://github.com/oskarscot/onyxium/actions/workflows/build.yml?query=branch%3Amain) and download the archive under **Artifacts**.
 
 Use the proxy JAR without the `-plain` suffix. Rename it to `onyxium-proxy.jar` and follow the [setup guide from step 2](https://docs.onyxium.dev/setting-up/#2-start-the-proxy-and-sign-in) to sign in and link your Hytale server. Keep the forwarding secret and `onyxium-auth.json` private.
 
