@@ -1,6 +1,6 @@
 {
   "id": "permissions",
-  "version": "0.0.1-SNAPSHOT",
+  "version": "${version}",
   "authors": ["oskarscot"],
   "main": "dev.onyxium.permissions.PermissionsPlugin"
 }

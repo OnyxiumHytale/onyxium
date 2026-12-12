@@ -13,6 +13,8 @@ import java.util.UUID;
 
 import com.nimbusds.jose.util.JSONObjectUtils;
 
+import dev.onyxium.proxy.BuildInfo;
+
 /// Blocking HTTP operations run exclusively on the authentication service's virtual threads.
 public final class SessionServiceClient implements AutoCloseable {
 
@@ -76,7 +78,7 @@ public final class SessionServiceClient implements AutoCloseable {
 		var builder = HttpRequest.newBuilder(baseUri.resolve(path))
 			.timeout(Duration.ofSeconds(15))
 			.header("Accept", "application/json")
-			.header("User-Agent", "Onyxium/0.0.1");
+			.header("User-Agent", BuildInfo.USER_AGENT);
 		if (bearer != null)
 			builder.header("Authorization", "Bearer " + bearer);
 		if (body != null)

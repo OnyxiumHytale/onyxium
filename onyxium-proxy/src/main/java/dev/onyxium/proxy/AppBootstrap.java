@@ -43,8 +43,7 @@ public final class AppBootstrap implements Callable<Integer> {
 
     @Override
     public Integer call() {
-        var build = BuildInfo.load();
-        LOGGER.info("Loading {}", build.display());
+        LOGGER.info("Loading {}", BuildInfo.CURRENT.display());
 		try {
 			var path = configurationPath.toAbsolutePath().normalize();
 			var configuration = ProxyConfigurationFactory.load(path);

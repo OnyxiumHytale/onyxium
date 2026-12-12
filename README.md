@@ -75,6 +75,8 @@ Use the proxy JAR without the `-plain` suffix. Rename it to `onyxium-proxy.jar` 
 
 ## Plugin development
 
+The API and proxy share a version. The example below follows the current snapshot on `main`. For a release, use `https://repo.onyxium.dev/releases` and match the dependency version to your proxy’s `--version` output.
+
 ### Your first command
 
 Build an `/online` command that counts players across every server connected to the proxy. Anyone can use it in chat or from the proxy console.
@@ -92,7 +94,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("dev.onyxium:onyxium-api:0.0.1-SNAPSHOT")
+    compileOnly("dev.onyxium:onyxium-api:0.1.0-SNAPSHOT")
 }
 
 tasks.withType<JavaCompile>().configureEach {

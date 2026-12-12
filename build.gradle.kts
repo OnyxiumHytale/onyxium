@@ -110,6 +110,14 @@ subprojects {
         }
     }
 
+    tasks.processResources {
+        val pluginVersion = project.version.toString()
+        inputs.property("pluginVersion", pluginVersion)
+        filesMatching("onyxium.json") {
+            expand("version" to pluginVersion)
+        }
+    }
+
     // Command argument names come from reflection rather than duplicate annotation attributes.
     tasks.withType<JavaCompile>().configureEach {
         options.compilerArgs.add("-parameters")

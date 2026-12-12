@@ -9,11 +9,15 @@ public record BuildInfo(String version, String commit, boolean dirty) implements
 
     private static final Logger LOGGER = LoggerFactory.getLogger(BuildInfo.class);
 
+    static final BuildInfo CURRENT = load();
+
+    public static final String USER_AGENT = "Onyxium/" + CURRENT.version();
+
     public BuildInfo() {
         this("unknown", "unknown", false);
     }
 
-    static BuildInfo load() {
+    private static BuildInfo load() {
         var properties = new Properties();
         try (var stream = BuildInfo.class.getResourceAsStream("/META-INF/onyxium-proxy/git.properties")) {
             if (stream == null) {
@@ -37,6 +41,6 @@ public record BuildInfo(String version, String commit, boolean dirty) implements
 
     @Override
     public String[] getVersion() {
-        return new String[] { load().display() };
+        return new String[] { CURRENT.display() };
     }
 }

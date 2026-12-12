@@ -6,6 +6,8 @@ import module java.net.http;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import dev.onyxium.proxy.BuildInfo;
+
 public final class HytaleDeviceLogin implements AutoCloseable {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(HytaleDeviceLogin.class);
@@ -189,7 +191,7 @@ public final class HytaleDeviceLogin implements AutoCloseable {
 	Map<String, Object> request(HttpRequest.Builder request, boolean allowOAuthError) {
 		request.timeout(Duration.ofSeconds(30))
 			.header("Accept", "application/json")
-			.header("User-Agent", "Onyxium/0.0.1");
+			.header("User-Agent", BuildInfo.USER_AGENT);
 		try {
 			var response = client.send(request.build(),
 					HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofByteArray(), 1024 * 1024));
