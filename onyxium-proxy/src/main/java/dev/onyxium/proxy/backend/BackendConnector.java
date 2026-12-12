@@ -1,6 +1,7 @@
 package dev.onyxium.proxy.backend;
 
 import java.net.InetSocketAddress;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
@@ -51,6 +52,7 @@ import dev.onyxium.proxy.api.event.BackendDisconnectEvent.Cause;
 import dev.onyxium.proxy.api.event.BackendKickEvent;
 import dev.onyxium.proxy.api.event.BackendPreConnectEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
+import dev.onyxium.proxy.api.ui.CustomHud;
 import dev.onyxium.proxy.io.QuicTransportParameters;
 import dev.onyxium.proxy.io.connection.DisconnectErrorCode;
 import dev.onyxium.proxy.io.connection.HytaleProtocolConnection;
@@ -68,6 +70,7 @@ import dev.onyxium.proxy.io.packet.handler.AuthenticatedPacketHandler;
 import dev.onyxium.proxy.io.packet.handler.ForwardingPacketHandler;
 import dev.onyxium.proxy.io.packet.handler.GenericPacketHandler;
 import dev.onyxium.proxy.io.packet.player.ClientReady;
+import dev.onyxium.proxy.io.packet.player.CustomHudPacket;
 import dev.onyxium.proxy.player.ProxyPlayer;
 import dev.onyxium.proxy.player.ProxyPlayer.SwitchRequest;
 import dev.onyxium.proxy.util.SelfSignedCertificate;
@@ -78,10 +81,22 @@ public final class BackendConnector {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(BackendConnector.class);
 
+	private static final String TRANSITION_HUD = "Onyxium.Transition";
+
+	private static final int VISIBLE_HUD_COMPONENTS = 230;
+
+	// UpdateVisibleHudComponents with a present, empty array.
+	private static final Packet HIDE_HUD = SwitchSetup.frame(VISIBLE_HUD_COMPONENTS, (byte) 1, (byte) 0);
+
 	private final List<String> initialServers;
 
+	private final PluginAssets pluginAssets;
+
+	private record Manifest(UnknownPacket backend, UnknownPacket login) {
+	}
+
 	// Removed backends can release their manifest once the last session leaves.
-	private final Map<BackendServer, UnknownPacket> manifests = Collections.synchronizedMap(new WeakHashMap<>());
+	private final Map<BackendServer, Manifest> manifests = Collections.synchronizedMap(new WeakHashMap<>());
 
 	private final Map<InetSocketAddress, CompletableFuture<Boolean>> probes = new ConcurrentHashMap<>();
 
@@ -92,6 +107,12 @@ public final class BackendConnector {
 	private final String clientFingerprint;
 
 	public BackendConnector(List<String> servers, ForwardingToken tokens) throws GeneralSecurityException {
+		this(servers, tokens, List.of());
+	}
+
+	public BackendConnector(List<String> servers, ForwardingToken tokens, List<Path> pluginJars)
+			throws GeneralSecurityException {
+		this.pluginAssets = new PluginAssets(pluginJars);
 		this.tokens = Objects.requireNonNull(tokens);
 		if (servers.isEmpty())
 			throw new IllegalArgumentException("At least one initial backend is required");
@@ -190,7 +211,7 @@ public final class BackendConnector {
 
 		Packet viewRadius;
 
-		// Even a switch with no asset changes has to wait for the fade.
+		// Even a switch with no asset changes has to wait for the chunk acknowledgement.
 		List<UnknownPacket> pendingUpdates;
 
 		Route(ProxyPlayer player, HytaleProtocolConnection client, ProxyServer proxy) {
@@ -306,10 +327,15 @@ public final class BackendConnector {
 			// fallback.
 			if (current.closed)
 				return;
+			if (current.awaitingAssetRequest && packet instanceof UnknownPacket frame
+					&& frame.id() == CommonAssets.REQUEST) {
+				current.awaitingAssetRequest = false;
+				packet = pluginAssets.serve(frame, client::write);
+			}
 			if (packet.id() == SwitchSetup.VIEW_RADIUS && packet instanceof UnknownPacket radius
 					&& radius.payloadSize() == Integer.BYTES)
 				viewRadius = packet;
-			// The client acknowledges JoinWorld after fading out. Both ClearChunks
+			// Wait for the client to acknowledge JoinWorld. Both ClearChunks
 			// and live block updates can discard the terrain, so defer them together.
 			if (pendingUpdates != null) {
 				if (!(packet instanceof ClientReady ready) || !ready.chunks())
@@ -329,6 +355,7 @@ public final class BackendConnector {
 				current.releaseServerStreams();
 			if (!current.playing && packet instanceof ClientReady ready && ready.gameplay()) {
 				current.playing = true;
+				current.clearTransitionHud();
 				player.backendReady(current.server);
 				if (current.recoveredFrom != null) {
 					player.sendMessage("Lost connection to " + current.recoveredFrom.name() + ". Moved to "
@@ -356,8 +383,13 @@ public final class BackendConnector {
 			current = pending;
 			pending = null;
 			previous.close(Cause.SWITCHED, null);
-			// A world change keeps the client's interaction hints. The new backend
-			// sends its own HUD visibility when it adds the player to the world.
+			// Cover the old world before JoinWorld without resetting interaction hints.
+			if (current.transitionHud != null) {
+				if (current.visibleHud == null)
+					current.visibleHud = previous.visibleHud;
+				client.write(HIDE_HUD);
+				client.write(new CustomHudPacket(TRANSITION_HUD, current.transitionHud));
+			}
 			client.write(join);
 			current.activate();
 		}
@@ -373,6 +405,12 @@ public final class BackendConnector {
 		private final HytaleProtocolConnection client;
 
 		private SwitchSetup setup;
+
+		private boolean awaitingAssetRequest;
+
+		private CustomHud transitionHud;
+
+		private Packet visibleHud;
 
 		private final BackendAssets assets = new BackendAssets();
 
@@ -462,9 +500,34 @@ public final class BackendConnector {
 				reject(FormattedMessage.text("Backend was removed."), BackendSwitchResult.UNKNOWN_BACKEND);
 				return;
 			}
+			if (route.pending == this)
+				transitionHud = event.transitionHud();
 			if (switchRequest != null)
 				switchRequest.connecting();
 			openTransport();
+		}
+
+		void clearTransitionHud() {
+			if (transitionHud != null) {
+				client.write(new CustomHudPacket(TRANSITION_HUD, null));
+				if (visibleHud != null)
+					client.write(visibleHud);
+				transitionHud = null;
+			}
+		}
+
+		/// Keep the original manifest for backend comparisons. Cache the augmented
+		/// copy separately so clients joining the same backend share it.
+		UnknownPacket worldSettings(UnknownPacket frame) {
+			var manifest = manifests.get(server);
+			if (manifest == null || !frame.sameContent(manifest.backend()))
+				manifest = new Manifest(frame, null);
+			assets.common.settings(manifest.backend());
+			awaitingAssetRequest = setup == null && player.clientType() == ClientType.GAME && !pluginAssets.isEmpty();
+			if (awaitingAssetRequest && manifest.login() == null)
+				manifest = new Manifest(manifest.backend(), pluginAssets.advertise(frame));
+			manifests.put(server, manifest);
+			return awaitingAssetRequest ? manifest.login() : frame;
 		}
 
 		void openTransport() {
@@ -735,6 +798,7 @@ public final class BackendConnector {
 			boolean firstClose = !closed;
 			closed = true;
 			if (firstClose && ready && player.clientType() == ClientType.GAME) {
+				clearTransitionHud();
 				if (route.current == this)
 					player.currentBackend(null);
 				var event = new BackendDisconnectEvent(player, server, cause, reason);
@@ -783,13 +847,18 @@ public final class BackendConnector {
 					return;
 				}
 				if (ready || setup != null) {
+					// Only the last full component set is needed after the transition.
+					if (packet.id() == VISIBLE_HUD_COMPONENTS) {
+						visibleHud = packet;
+						if (transitionHud != null)
+							return;
+					}
 					if (packet instanceof UnknownPacket frame && frame.id() == CommonAssets.WORLD_SETTINGS)
-						assets.common.settings(
-								manifests.compute(server, (key, cached) -> frame.sameContent(cached) ? cached : frame));
+						packet = worldSettings(frame);
 					assets.record(packet, setup != null);
 				}
 				if (setup != null) {
-					var join = setup.accept(packet, route.viewRadius);
+					var join = setup.accept(packet, route.viewRadius, transitionHud == null);
 					if (join != null && !closed) {
 						var updates = setup.updates();
 						setup = null;

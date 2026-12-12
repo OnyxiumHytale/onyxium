@@ -2,18 +2,23 @@ package dev.onyxium.example;
 
 import java.time.Duration;
 
+import dev.onyxium.eventbus.Subscribe;
 import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.command.Command;
 import dev.onyxium.proxy.api.command.CommandSource;
+import dev.onyxium.proxy.api.event.BackendPreConnectEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
 import dev.onyxium.proxy.api.plugin.Plugin;
+import dev.onyxium.proxy.api.ui.CustomHud;
 
 /// A server directory and a shortcut back to the previous server.
 /// Use the same permission as /onyxium server for both ways to switch.
 public final class ExamplePlugin extends Plugin {
 
 	private static final String SWITCH_PERMISSION = "onyxium.server";
+
+	private static final CustomHud TRANSITION = CustomHud.fromFile("Onyxium/Example/Transition.ui", 1000);
 
 	private TravelHistory history;
 
@@ -24,6 +29,7 @@ public final class ExamplePlugin extends Plugin {
 	@Override
 	public void enable() {
 		history = new TravelHistory();
+		registerListener(this);
 		registerListener(history);
 		registerService(TravelHistory.class, history);
 		registerCommands(this);
@@ -35,6 +41,13 @@ public final class ExamplePlugin extends Plugin {
 	public void disable() {
 		if (history != null)
 			history.clear();
+	}
+
+	@Subscribe
+	public void onPreConnect(BackendPreConnectEvent event) {
+		if (event.previousBackend() == null || event.transitionHud() != null)
+			return;
+		event.setTransitionHud(TRANSITION.set("#Destination.Text", event.backend().name()));
 	}
 
 	@Command(name = "example", description = "List servers and their player counts")

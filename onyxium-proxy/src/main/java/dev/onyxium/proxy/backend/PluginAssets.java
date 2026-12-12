@@ -1,0 +1,121 @@
+package dev.onyxium.proxy.backend;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.jar.JarFile;
+
+import com.github.luben.zstd.Zstd;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
+
+import dev.onyxium.proxy.backend.CommonAssets.Asset;
+import dev.onyxium.proxy.io.packet.UnknownPacket;
+import dev.onyxium.proxy.io.packet.VarInts;
+
+/// UI resources belong to the client connection. They appear in the login
+/// manifest only, so a backend switch never requests or removes them.
+final class PluginAssets {
+
+	private static final int PART_SIZE = 2_621_440;
+
+	private final Map<Asset, List<UnknownPacket>> resources = new LinkedHashMap<>();
+
+	PluginAssets(List<Path> jars) {
+		var names = new HashSet<String>();
+		for (var path : jars) {
+			try (var jar = new JarFile(path.toFile())) {
+				for (var entry : jar.stream()
+					.filter(e -> !e.isDirectory() && e.getName().startsWith("Common/UI/Custom/"))
+					.toList()) {
+					var name = entry.getName().substring("Common/".length());
+					if (name.contains("../") || name.contains("\\")
+							|| name.getBytes(StandardCharsets.UTF_8).length > 512)
+						throw new IllegalArgumentException("Invalid UI asset path: " + name);
+					if (!names.add(name))
+						throw new IllegalArgumentException("Duplicate plugin UI asset: " + name);
+					try (var input = jar.getInputStream(entry)) {
+						var bytes = input.readAllBytes();
+						var hash = HexFormat.of().formatHex(CommonAssets.sha256().digest(bytes));
+						var asset = new Asset(name, hash);
+						resources.put(asset, packets(asset, bytes));
+					}
+				}
+			}
+			catch (IOException e) {
+				throw new UncheckedIOException("Could not load UI assets from " + path, e);
+			}
+		}
+	}
+
+	boolean isEmpty() {
+		return resources.isEmpty();
+	}
+
+	UnknownPacket advertise(UnknownPacket settings) {
+		var files = CommonAssets.manifest(settings);
+		files.addAll(resources.keySet());
+		return CommonAssets.files(CommonAssets.WORLD_SETTINGS, files);
+	}
+
+	/// Satisfy local cache misses before forwarding the backend's share of the
+	/// request. A null request asks for every file, an empty array asks for none.
+	UnknownPacket serve(UnknownPacket request, Consumer<UnknownPacket> send) {
+		var data = BackendAssets.decompress(request);
+		if (data.length == 1 && data[0] == 0) {
+			resources.values().forEach(frames -> frames.forEach(send));
+			return request;
+		}
+		var buf = Unpooled.wrappedBuffer(data);
+		try {
+			var requested = CommonAssets.readFiles(buf);
+			var sent = new HashSet<Asset>();
+			for (var asset : requested) {
+				var frames = resources.get(asset);
+				if (frames != null && sent.add(asset))
+					frames.forEach(send);
+			}
+			if (sent.isEmpty())
+				return request;
+			requested.removeIf(sent::contains);
+			if (requested.isEmpty())
+				send.accept(SwitchSetup.frame(CommonAssets.REBUILD));
+			return CommonAssets.files(CommonAssets.REQUEST, requested);
+		}
+		finally {
+			buf.release();
+		}
+	}
+
+	/// Hash and compress each file once at startup, away from the connection event loop.
+	private static List<UnknownPacket> packets(Asset file, byte[] bytes) {
+		var frames = new ArrayList<UnknownPacket>();
+		var buf = Unpooled.buffer();
+		try {
+			buf.writeIntLE(bytes.length);
+			file.write(buf);
+			frames.add(SwitchSetup.frame(CommonAssets.INITIALIZE, ByteBufUtil.getBytes(buf)));
+			for (int offset = 0; offset < bytes.length; offset += PART_SIZE) {
+				var length = Math.min(PART_SIZE, bytes.length - offset);
+				buf.clear().writeByte(1);
+				VarInts.write(buf, length);
+				buf.writeBytes(bytes, offset, length);
+				frames.add(SwitchSetup.frame(CommonAssets.PART, Zstd.compress(ByteBufUtil.getBytes(buf), 1)));
+			}
+			frames.add(SwitchSetup.frame(CommonAssets.FINALIZE));
+			return frames;
+		}
+		finally {
+			buf.release();
+		}
+	}
+
+}

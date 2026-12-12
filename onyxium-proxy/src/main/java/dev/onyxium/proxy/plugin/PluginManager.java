@@ -73,6 +73,16 @@ public final class PluginManager implements PluginService, Lifecycle {
 		return loadOrder.stream().filter(registration -> registration.loaded).map(registration -> registration.plugin).toList();
 	}
 
+	/// Only scan JARs loaded by the proxy. Embedded plugins can share the proxy's
+	/// class path and must not publish unrelated resources from it.
+	public static List<Path> pluginJars(PluginService service) {
+		return service.plugins().stream()
+			.map(plugin -> plugin.getClass().getClassLoader())
+			.filter(PluginClassLoader.class::isInstance)
+			.map(loader -> ((PluginClassLoader) loader).jar.path())
+			.toList();
+	}
+
 	@Override
 	public Optional<PluginManifest> manifest(String id) {
 		return loadedRegistration(id).map(registration -> registration.manifest);

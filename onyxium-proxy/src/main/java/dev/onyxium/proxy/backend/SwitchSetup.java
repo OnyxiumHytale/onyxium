@@ -17,6 +17,8 @@ final class SwitchSetup {
 
 	private static final int JOIN_WORLD = 104;
 
+	private static final int CLEAR_WORLD = 1, FADE_IN_OUT = 2;
+
 	static final int WORLD_LOAD_FINISHED = 22;
 
 	static final UnknownPacket FINALIZE = frame(33);
@@ -57,7 +59,7 @@ final class SwitchSetup {
 
 	/// Returns the world transition once the new backend has admitted the player.
 	/// The destination's definitions stay buffered until this succeeds.
-	Packet accept(Packet packet, Packet radius) {
+	Packet accept(Packet packet, Packet radius, boolean fadeInOut) {
 		switch (packet.id()) {
 			case CommonAssets.WORLD_SETTINGS -> {
 				if (requested)
@@ -85,9 +87,9 @@ final class SwitchSetup {
 			case JOIN_WORLD -> {
 				if (updates == null || !(packet instanceof UnknownPacket join) || join.payloadSize() != 17)
 					throw new IllegalStateException("Unexpected JoinWorld");
-				// JoinWorld packs clearWorld and fadeInOut into the first payload byte.
+				// Only replace the transition flags. Keep the destination world UUID.
 				var bytes = join.bytes();
-				bytes[8] |= 3;
+				bytes[8] = (byte) (CLEAR_WORLD | (fadeInOut ? FADE_IN_OUT : 0));
 				return new UnknownPacket(bytes);
 			}
 			case 18 -> throw new IllegalStateException("Destination sent a referral");

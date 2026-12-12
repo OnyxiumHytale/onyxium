@@ -52,6 +52,7 @@ import dev.onyxium.proxy.io.packet.handler.LoginContext;
 import dev.onyxium.proxy.lifecycle.LifecycleException;
 import dev.onyxium.proxy.player.PlayerRegistry;
 import dev.onyxium.proxy.player.ProxyPlayer;
+import dev.onyxium.proxy.plugin.PluginManager;
 import dev.onyxium.proxy.util.SelfSignedCertificate;
 
 @ApiStatus.Internal
@@ -180,7 +181,8 @@ public final class NettyNetworkManager implements NetworkManager {
 			this.eventLoopGroup = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
 			this.connections = new DefaultChannelGroup(ImmediateEventExecutor.INSTANCE, true);
 			if (onAuthenticated == null)
-				backendConnector = new BackendConnector(initialBackends, tokens);
+				backendConnector = new BackendConnector(initialBackends, tokens,
+						PluginManager.pluginJars(proxy.pluginService()));
 			this.channel = new Bootstrap().group(this.eventLoopGroup)
 				.channel(NioDatagramChannel.class)
 				.option(ChannelOption.SO_REUSEADDR, true)

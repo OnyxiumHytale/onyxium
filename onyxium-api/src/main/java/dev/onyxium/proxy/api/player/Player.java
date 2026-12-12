@@ -9,6 +9,7 @@ import dev.onyxium.proxy.api.backend.BackendSwitchResponse;
 import dev.onyxium.proxy.api.backend.BackendSwitchResult;
 import dev.onyxium.proxy.api.command.CommandSource;
 import dev.onyxium.proxy.api.message.FormattedMessage;
+import dev.onyxium.proxy.api.ui.CustomHud;
 
 /// An authenticated player's identity and connection to the proxy.
 public interface Player extends CommandSource {
@@ -86,5 +87,17 @@ public interface Player extends CommandSource {
 	/// @param message the message to send to the player
 	@Override
 	void sendMessage(@NotNull FormattedMessage message);
+
+	/// Shows or replaces a HUD layer after the player has entered gameplay.
+	/// Use a non-blank, plugin-specific ID of up to 128 characters, such as
+	/// `example.status`. Calls before the first gameplay acknowledgement are ignored.
+	void showHud(@NotNull String id, @NotNull CustomHud hud);
+
+	/// Sets one property on a visible layer without replacing its layout. Accepts
+	/// strings, booleans, ints, floats and doubles. Unknown layer IDs are ignored.
+	void updateHud(@NotNull String id, @NotNull String selector, @NotNull Object value);
+
+	/// Clears only the named proxy HUD layer. Safe from any thread.
+	void removeHud(@NotNull String id);
 
 }

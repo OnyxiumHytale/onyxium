@@ -1,0 +1,20 @@
+Group {
+  Anchor: (Full: 0);
+  Background: (TexturePath: "Transition.png");
+
+  Group {
+    Anchor: (Full: 0);
+    Background: #09090b(0.38);
+    LayoutMode: Middle;
+
+    Label {
+      Anchor: (Height: 28);
+      Text: "CONNECTING TO...";
+      Style: (FontSize: 16, LetterSpacing: 2, RenderBold: true, TextColor: #f8dfa0, Alignment: Center);
+    }
+    Label #Destination {
+      Anchor: (Height: 52);
+      Style: (FontSize: 32, RenderBold: true, TextColor: #ffffff, Alignment: Center);
+    }
+  }
+}

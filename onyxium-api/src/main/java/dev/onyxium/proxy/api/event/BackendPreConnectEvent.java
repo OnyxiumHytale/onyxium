@@ -7,6 +7,7 @@ import org.jetbrains.annotations.Nullable;
 
 import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.player.Player;
+import dev.onyxium.proxy.api.ui.CustomHud;
 
 /// Fired before opening a game connection to a backend. Listeners run on a virtual
 /// thread and must decide before returning.
@@ -24,6 +25,8 @@ public final class BackendPreConnectEvent extends CancellableConnectionEvent {
 	private final BackendServer backend;
 
 	private final boolean recovery;
+
+	private CustomHud transitionHud;
 
 	public BackendPreConnectEvent(@NotNull Player player, @Nullable BackendServer previousBackend,
 			@NotNull BackendServer backend) {
@@ -55,6 +58,20 @@ public final class BackendPreConnectEvent extends CancellableConnectionEvent {
 	/// True when the proxy is finding a replacement for a lost backend.
 	public boolean isRecovery() {
 		return recovery;
+	}
+
+	/// The HUD selected by a listener, or `null` for the native fade.
+	public @Nullable CustomHud transitionHud() {
+		return transitionHud;
+	}
+
+	/// Replaces the native fade with a fullscreen HUD from handoff until gameplay
+	/// resumes. Onyxium hides the built-in HUD components during the transition
+	/// and restores the destination's selection afterwards. The document must
+	/// cover the world while chunks are replaced.
+	/// Initial login and cancelled connections never show it.
+	public void setTransitionHud(@Nullable CustomHud hud) {
+		transitionHud = hud;
 	}
 
 }

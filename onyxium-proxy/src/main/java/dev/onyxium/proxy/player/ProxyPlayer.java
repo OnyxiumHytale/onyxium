@@ -14,6 +14,7 @@ import dev.onyxium.proxy.api.event.BackendConnectedEvent;
 import dev.onyxium.proxy.api.event.BackendPreConnectEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
+import dev.onyxium.proxy.api.ui.CustomHud;
 import dev.onyxium.proxy.auth.AuthenticatedProfile;
 import dev.onyxium.proxy.io.connection.DisconnectErrorCode;
 import dev.onyxium.proxy.io.connection.ProtocolConnection;
@@ -22,6 +23,7 @@ import dev.onyxium.proxy.io.packet.HostAddress;
 import dev.onyxium.proxy.io.packet.ProtocolVersion;
 import dev.onyxium.proxy.io.packet.auth.Connect;
 import dev.onyxium.proxy.io.packet.chat.ServerMessage;
+import dev.onyxium.proxy.io.packet.player.CustomHudPacket;
 
 /// Created only after mutual authentication and the optional password challenge succeed.
 public final class ProxyPlayer implements Player {
@@ -41,6 +43,8 @@ public final class ProxyPlayer implements Player {
 	private CompletableFuture<Void> notifications = CompletableFuture.completedFuture(null);
 
 	private final Set<ProxyPlayer> editors = new HashSet<>();
+
+	private final Map<String, Integer> hudOrders = new HashMap<>();
 
 	private BiConsumer<BackendServer, SwitchRequest> switchRequest;
 
@@ -237,6 +241,44 @@ public final class ProxyPlayer implements Player {
 	public void sendMessage(@NotNull FormattedMessage message) {
 		Objects.requireNonNull(message, "Message cannot be null");
 		connection.eventLoop().execute(() -> connection.write(new ServerMessage(message)));
+	}
+
+	@Override
+	public void showHud(@NotNull String id, @NotNull CustomHud hud) {
+		var key = hudKey(id);
+		Objects.requireNonNull(hud, "hud");
+		connection.eventLoop().execute(() -> {
+			if (active() && lastPlayed != null) {
+				hudOrders.put(key, hud.zOrder());
+				connection.write(new CustomHudPacket(key, hud));
+			}
+		});
+	}
+
+	@Override
+	public void updateHud(@NotNull String id, @NotNull String selector, @NotNull Object value) {
+		var key = hudKey(id);
+		var property = new CustomHud.Property(selector, value);
+		connection.eventLoop().execute(() -> {
+			var order = hudOrders.get(key);
+			if (active() && order != null)
+				connection.write(new CustomHudPacket(key, order, null, List.of(property)));
+		});
+	}
+
+	@Override
+	public void removeHud(@NotNull String id) {
+		var key = hudKey(id);
+		connection.eventLoop().execute(() -> {
+			if (active() && hudOrders.remove(key) != null)
+				connection.write(new CustomHudPacket(key, null));
+		});
+	}
+
+	private static String hudKey(String id) {
+		if (id.isBlank() || id.length() > 128)
+			throw new IllegalArgumentException("Expected a HUD ID of 1 to 128 characters");
+		return "Onyxium.Plugin." + id;
 	}
 
 	public ProtocolConnection connection() {

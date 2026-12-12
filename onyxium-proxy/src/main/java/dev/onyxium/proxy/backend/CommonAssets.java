@@ -24,7 +24,7 @@ final class CommonAssets {
 
 	static final int WORLD_SETTINGS = 20;
 
-	private static final int REQUEST = 23;
+	static final int REQUEST = 23;
 
 	static final int INITIALIZE = 24;
 
@@ -93,7 +93,7 @@ final class CommonAssets {
 		});
 	}
 
-	private record Asset(String name, String hash) {
+	record Asset(String name, String hash) {
 		int initialize(UnknownPacket frame, List<UnknownPacket> updates) {
 			if (frame.id() != INITIALIZE)
 				throw new IllegalArgumentException("Expected AssetInitialize");
@@ -127,7 +127,7 @@ final class CommonAssets {
 		}
 	}
 
-	private static List<Asset> manifest(UnknownPacket packet) {
+	static List<Asset> manifest(UnknownPacket packet) {
 		var buf = Unpooled.wrappedBuffer(BackendAssets.decompress(packet));
 		try {
 			return readFiles(buf);
@@ -137,7 +137,7 @@ final class CommonAssets {
 		}
 	}
 
-	private static List<Asset> readFiles(ByteBuf buf) {
+	static List<Asset> readFiles(ByteBuf buf) {
 		int count = switch (buf.readUnsignedByte()) {
 			case 0 -> 0;
 			case 1 -> VarInts.read(buf);
@@ -161,9 +161,9 @@ final class CommonAssets {
 		return new Asset(buf.readCharSequence(length, StandardCharsets.UTF_8).toString(), hash);
 	}
 
-	/// RequestAssets and RemoveAssets share the same array layout. A null
+	/// WorldSettings, RequestAssets and RemoveAssets share the same array layout. A null
 	/// request means every file, so an empty request must still set the presence bit.
-	private static UnknownPacket files(int id, List<Asset> files) {
+	static UnknownPacket files(int id, List<Asset> files) {
 		var buf = Unpooled.buffer();
 		try {
 			buf.writeByte(1);
@@ -171,7 +171,7 @@ final class CommonAssets {
 			files.forEach(file -> file.write(buf));
 			var payload = new byte[buf.readableBytes()];
 			buf.readBytes(payload);
-			if (id == REQUEST)
+			if (id == REQUEST || id == WORLD_SETTINGS)
 				payload = Zstd.compress(payload, 1);
 			if (payload.length > PacketDecoder.FORWARDING_MAX_FRAME_SIZE)
 				throw new IllegalArgumentException("Common asset list too large");
@@ -223,13 +223,14 @@ final class CommonAssets {
 			}
 		}
 
-		private static MessageDigest sha256() {
-			try {
-				return MessageDigest.getInstance("SHA-256");
-			}
-			catch (NoSuchAlgorithmException e) {
-				throw new IllegalStateException(e);
-			}
+	}
+
+	static MessageDigest sha256() {
+		try {
+			return MessageDigest.getInstance("SHA-256");
+		}
+		catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException(e);
 		}
 	}
 
