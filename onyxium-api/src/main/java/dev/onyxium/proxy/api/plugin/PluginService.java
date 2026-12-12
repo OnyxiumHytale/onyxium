@@ -3,6 +3,8 @@ package dev.onyxium.proxy.api.plugin;
 import module java.base;
 import org.slf4j.Logger;
 
+import dev.onyxium.proxy.api.scheduler.TaskScheduler;
+
 /// Queries loaded plugins and controls whether their behavior is active. Obtain this
 /// service from [dev.onyxium.proxy.api.ProxyServer#pluginService()].
 ///
@@ -46,6 +48,10 @@ public interface PluginService {
 	///
 	/// @throws IllegalStateException if the instance has not been registered with this service
 	Logger logger(Plugin plugin);
+
+	/// Returns the current activation's scheduler. A previously obtained scheduler
+	/// rejects new tasks after disable, even if the plugin is enabled again.
+	TaskScheduler scheduler(Plugin plugin);
 
 	/// Whether the ID currently identifies an instance that completed loading.
 	/// Remains true after a runtime disable and becomes false after shutdown.

@@ -9,6 +9,7 @@ import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.plugin.Plugin;
 import dev.onyxium.proxy.api.plugin.PluginManifest;
 import dev.onyxium.proxy.api.plugin.PluginService;
+import dev.onyxium.proxy.api.scheduler.TaskScheduler;
 import dev.onyxium.proxy.lifecycle.Lifecycle;
 import dev.onyxium.proxy.lifecycle.LifecycleException;
 
@@ -78,6 +79,14 @@ public final class PluginManager implements PluginService, Lifecycle {
 	@Override
 	public Logger logger(Plugin plugin) {
 		return requireRegistered(plugin).logger;
+	}
+
+	@Override
+	public TaskScheduler scheduler(Plugin plugin) {
+		var scheduler = requireRegistered(plugin).scheduler;
+		if (scheduler == null)
+			throw new IllegalStateException("Plugin has no active scheduler");
+		return scheduler;
 	}
 
 	@Override
@@ -307,6 +316,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 	}
 
 	void enable(Registration registration) {
+		registration.scheduler = new PluginScheduler(registration.plugin);
 		registration.needsCleanup = true;
 		try {
 			invoke(registration, registration.plugin::enable);
@@ -328,6 +338,10 @@ public final class PluginManager implements PluginService, Lifecycle {
 		registration.enabled = false;
 		if (!registration.needsCleanup) {
 			return;
+		}
+		if (registration.scheduler != null) {
+			registration.scheduler.close();
+			registration.scheduler = null;
 		}
 		try {
 			invoke(registration, registration.plugin::disable);
@@ -447,9 +461,11 @@ public final class PluginManager implements PluginService, Lifecycle {
 
 		PluginClassLoader classLoader;
 
-		boolean loaded;
+		volatile boolean loaded;
 
-		boolean enabled;
+		volatile boolean enabled;
+
+		volatile PluginScheduler scheduler;
 
 		boolean needsCleanup;
 
