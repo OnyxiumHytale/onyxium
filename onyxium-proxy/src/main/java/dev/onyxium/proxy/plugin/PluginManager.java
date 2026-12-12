@@ -25,6 +25,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 
 	List<Registration> loadOrder = List.of();
 
+	// Lifecycle callbacks and dependency checks share one monitor. Queries never wait for callbacks.
 	Phase phase = Phase.REGISTERING;
 
 	private final PluginServices services = new PluginServices(this);
@@ -45,7 +46,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 	/// Dependencies may be registered afterward: the complete graph is checked at startup,
 	/// so registration order does not determine callback order.
 	/// The plugin's data path is assigned here; the directory is created before its load callback.
-	public void register(PluginManifest manifest, Plugin plugin) {
+	public synchronized void register(PluginManifest manifest, Plugin plugin) {
 		requirePhase(Phase.REGISTERING);
 		Objects.requireNonNull(manifest, "manifest");
 		Objects.requireNonNull(plugin, "plugin");
@@ -129,7 +130,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 	/// @throws LifecycleException if required dependencies are missing, form a cycle, or a callback fails
 	/// @throws IllegalStateException if startup has already begun or the manager has stopped
 	@Override
-	public void start() {
+	public synchronized void start() {
 		requirePhase(Phase.REGISTERING);
 		phase = Phase.TRANSITIONING;
 		try {
@@ -184,7 +185,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 	}
 
 	@Override
-	public void enable(String id) {
+	public synchronized void enable(String id) {
 		requirePhase(Phase.RUNNING);
 		var registration = requireLoaded(id);
 		if (registration.enabled) {
@@ -211,7 +212,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 	}
 
 	@Override
-	public void disable(String id) {
+	public synchronized void disable(String id) {
 		requirePhase(Phase.RUNNING);
 		var registration = requireLoaded(id);
 		if (!registration.enabled) {
@@ -248,7 +249,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 	/// @throws LifecycleException if any cleanup callback fails
 	/// @throws IllegalStateException if called during another lifecycle transition
 	@Override
-	public void shutdown() {
+	public synchronized void shutdown() {
 		if (phase == Phase.STOPPED) {
 			return;
 		}

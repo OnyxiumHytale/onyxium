@@ -13,6 +13,7 @@ import dev.onyxium.proxy.api.command.CommandDispatcher;
 import dev.onyxium.proxy.api.network.NetworkManager;
 import dev.onyxium.proxy.api.permission.PermissionService;
 import dev.onyxium.proxy.api.player.Player;
+import dev.onyxium.proxy.api.plugin.Plugin;
 import dev.onyxium.proxy.api.plugin.PluginService;
 import dev.onyxium.proxy.api.service.ServiceRegistry;
 import dev.onyxium.proxy.command.ProxyCommands;
@@ -124,40 +125,46 @@ public final class OnyxiumProxy implements ProxyServer, Lifecycle {
 	/// The JVM hook is registered before startup, so shutdown must wait until the
 	/// current startup attempt, including any plugin rollback, has finished.
 	@Override
-	public synchronized void start() throws LifecycleException {
-		pluginManager.start();
-		try {
-			this.networkManager.start(this);
-		}
-		catch (RuntimeException | Error failure) {
+	public void start() throws LifecycleException {
+		synchronized (pluginManager) {
+			pluginManager.start();
 			try {
-				pluginManager.shutdown();
+				this.networkManager.start(this);
 			}
-			catch (LifecycleException cleanupFailure) {
-				failure.addSuppressed(cleanupFailure);
+			catch (RuntimeException | Error failure) {
+				try {
+					pluginManager.shutdown();
+				}
+				catch (LifecycleException cleanupFailure) {
+					failure.addSuppressed(cleanupFailure);
+				}
+				throw failure;
 			}
-			throw failure;
-		}
 
-		if (permissions.registration() == null) {
-			LOGGER.warn("No permission provider is registered. Players cannot use commands that require permissions. "
-					+ "Install a permissions plugin to enable them.");
+			if (permissions.registration() == null) {
+				LOGGER.warn("No permission provider is registered. Players cannot use commands that require permissions. "
+						+ "Install a permissions plugin to enable them.");
+			}
 		}
 	}
 
 	/// The JVM hook must wait for the virtual console thread's cleanup to finish;
 	/// returning early could let the JVM exit while plugins are still disabling.
 	@Override
-	public synchronized void shutdown() {
-		if (shutdownStarted) {
-			return;
-		}
-		shutdownStarted = true;
-		try {
-			this.networkManager.stop();
-		}
-		finally {
-			pluginManager.shutdown();
+	public void shutdown() {
+		synchronized (pluginManager) {
+			if (shutdownStarted) {
+				return;
+			}
+			if (Plugin.registrationOwner() != null)
+				throw new IllegalStateException("Cannot shut down during a plugin lifecycle callback");
+			shutdownStarted = true;
+			try {
+				this.networkManager.stop();
+			}
+			finally {
+				pluginManager.shutdown();
+			}
 		}
 	}
 
