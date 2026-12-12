@@ -57,6 +57,7 @@ import dev.onyxium.proxy.io.packet.handler.ForwardingPacketHandler;
 import dev.onyxium.proxy.io.packet.handler.GenericPacketHandler;
 import dev.onyxium.proxy.io.packet.player.ClientReady;
 import dev.onyxium.proxy.player.ProxyPlayer;
+import dev.onyxium.proxy.player.ProxyPlayer.SwitchRequest;
 import dev.onyxium.proxy.util.SelfSignedCertificate;
 
 /// The client, its active backend and any replacement share one event loop.
@@ -143,21 +144,21 @@ public final class BackendConnector {
 			current.connect();
 		}
 
-		void switchTo(BackendServer target, CompletableFuture<BackendSwitchResult> result) {
-			if (pending != null || current.switchResult != null) {
-				result.complete(BackendSwitchResult.IN_PROGRESS);
+		void switchTo(BackendServer target, SwitchRequest request) {
+			if (pending != null || current.switchRequest != null) {
+				request.complete(BackendSwitchResult.IN_PROGRESS);
 				return;
 			}
 			if (!current.playing) {
-				result.complete(BackendSwitchResult.NOT_READY);
+				request.complete(BackendSwitchResult.NOT_READY);
 				return;
 			}
 			if (target.address().equals(current.server.address())) {
-				result.complete(BackendSwitchResult.ALREADY_CONNECTED);
+				request.complete(BackendSwitchResult.ALREADY_CONNECTED);
 				return;
 			}
 			pending = new Session(this, target, -1);
-			pending.switchResult = result;
+			pending.switchRequest = request;
 			pending.connect();
 		}
 
@@ -222,7 +223,7 @@ public final class BackendConnector {
 		private boolean playing;
 
 		// Follows the destination from pending through handoff until gameplay or close.
-		private CompletableFuture<BackendSwitchResult> switchResult;
+		private SwitchRequest switchRequest;
 
 		/// Only initial game logins participate in ordered fallback. Editors and
 		/// explicit switches use -1 because they target a specific backend.
@@ -285,7 +286,7 @@ public final class BackendConnector {
 				return;
 			}
 			if (route.pending == this)
-				player.sendMessage("Connecting to " + server.name() + "...");
+				switchRequest.connecting().run();
 			openTransport();
 		}
 
@@ -491,9 +492,14 @@ public final class BackendConnector {
 		}
 
 		void completeSwitch(BackendSwitchResult result) {
-			if (switchResult != null) {
-				switchResult.complete(result);
-				switchResult = null;
+			completeSwitch(result, null);
+		}
+
+		void completeSwitch(BackendSwitchResult result, FormattedMessage reason) {
+			if (switchRequest != null) {
+				var request = switchRequest;
+				switchRequest = null;
+				request.finished().accept(result, reason);
 			}
 		}
 
@@ -501,17 +507,14 @@ public final class BackendConnector {
 			if (closed)
 				return;
 			LOGGER.debug("Backend connection to {} for {}: {}", server.name(), player, message);
-			if (route.pending == this)
-				message = "Could not switch to " + server.name() + ". " + message;
 			reject(FormattedMessage.text(message), BackendSwitchResult.FAILED);
 		}
 
 		void reject(FormattedMessage reason, BackendSwitchResult result) {
 			if (route.pending == this) {
 				route.pending = null;
-				completeSwitch(client.active() ? result : BackendSwitchResult.DISCONNECTED);
+				completeSwitch(client.active() ? result : BackendSwitchResult.DISCONNECTED, reason);
 				close();
-				player.sendMessage(reason);
 				return;
 			}
 			if (!ready && index >= 0 && client.active() && index + 1 < servers.size()) {

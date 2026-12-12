@@ -34,7 +34,7 @@ public final class ProxyPlayer implements Player {
 
 	private final Set<ProxyPlayer> editors = new HashSet<>();
 
-	private BiConsumer<BackendServer, CompletableFuture<BackendSwitchResult>> switchRequest;
+	private BiConsumer<BackendServer, SwitchRequest> switchRequest;
 
 	private final ProtocolConnection connection;
 
@@ -126,29 +126,43 @@ public final class ProxyPlayer implements Player {
 
 	@Override
 	public CompletionStage<BackendSwitchResult> switchBackend(@NotNull String name) {
-		var target = proxy.backends().get(Objects.requireNonNull(name, "name"));
-		if (target == null)
-			return CompletableFuture.completedStage(BackendSwitchResult.UNKNOWN_BACKEND);
-
 		var result = new CompletableFuture<BackendSwitchResult>();
-		try {
-			connection.eventLoop().execute(() -> {
-				if (!active())
-					result.complete(BackendSwitchResult.DISCONNECTED);
-				else if (switchRequest == null)
-					result.complete(BackendSwitchResult.NOT_READY);
-				else
-					switchRequest.accept(target, result);
-			});
-		}
-		catch (RejectedExecutionException ignored) {
-			return CompletableFuture.completedStage(BackendSwitchResult.DISCONNECTED);
-		}
+		switchBackend(name, new SwitchRequest(() -> {}, (status, _) -> result.complete(status)));
 		// Plugin continuations must never block the shared QUIC event loop.
 		return result.thenApplyAsync(Function.identity(), Thread::startVirtualThread);
 	}
 
-	public void onSwitchRequest(BiConsumer<BackendServer, CompletableFuture<BackendSwitchResult>> handler) {
+	/// Only the command needs progress and the formatted reason for rejection.
+	/// These callbacks can run on the connection loop and must not block.
+	public record SwitchRequest(Runnable connecting, BiConsumer<BackendSwitchResult, FormattedMessage> finished) {
+		public void complete(BackendSwitchResult result) {
+			finished.accept(result, null);
+		}
+	}
+
+	public void switchBackend(String name, SwitchRequest request) {
+		var target = proxy.backends().get(Objects.requireNonNull(name, "name"));
+		if (target == null) {
+			request.complete(BackendSwitchResult.UNKNOWN_BACKEND);
+			return;
+		}
+
+		try {
+			connection.eventLoop().execute(() -> {
+				if (!active())
+					request.complete(BackendSwitchResult.DISCONNECTED);
+				else if (switchRequest == null)
+					request.complete(BackendSwitchResult.NOT_READY);
+				else
+					switchRequest.accept(target, request);
+			});
+		}
+		catch (RejectedExecutionException ignored) {
+			request.complete(BackendSwitchResult.DISCONNECTED);
+		}
+	}
+
+	public void onSwitchRequest(BiConsumer<BackendServer, SwitchRequest> handler) {
 		switchRequest = handler;
 	}
 

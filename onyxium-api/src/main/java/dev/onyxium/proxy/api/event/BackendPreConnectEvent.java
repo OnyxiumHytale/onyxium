@@ -14,10 +14,10 @@ import dev.onyxium.proxy.api.player.Player;
 /// thread and must decide before returning. The current world stays playable while
 /// a switch is being checked.
 ///
-/// Cancelling a switch keeps the player on their previous backend and sends the
-/// cancellation message in chat. During login the proxy tries the next configured
-/// backend, firing a new event for each attempt. If none remain, the player is
-/// disconnected with the cancellation message.
+/// Cancelling a switch keeps the player on their previous backend. The built-in
+/// server command displays the cancellation reason. API requests are silent.
+/// During login the proxy tries the next configured backend, firing a new event
+/// for each attempt. If none remain, it disconnects the player with the reason.
 public final class BackendPreConnectEvent implements CancellableEvent {
 
 	private final Player player;

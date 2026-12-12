@@ -30,8 +30,8 @@ public interface Player extends CommandSource {
 	Optional<BackendServer> currentBackend();
 
 	/// Requests a seamless switch by configured backend name. Safe from any thread.
-	/// Plugins decide who may initiate a switch. The proxy reports connection progress
-	/// to the player and rejects overlapping requests without queuing them.
+	/// The caller controls all chat feedback, including failures and cancellations.
+	/// Overlapping requests are rejected without queuing them.
 	///
 	/// The current backend changes at handoff, before the client finishes loading.
 	/// The returned stage reports [BackendSwitchResult#CONNECTED] only once the
