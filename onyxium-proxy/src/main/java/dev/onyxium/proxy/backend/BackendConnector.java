@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -36,6 +37,7 @@ import org.slf4j.LoggerFactory;
 import dev.onyxium.forwarding.ForwardedIdentity;
 import dev.onyxium.forwarding.ForwardingToken;
 import dev.onyxium.proxy.api.backend.BackendServer;
+import dev.onyxium.proxy.api.backend.BackendSwitchResult;
 import dev.onyxium.proxy.api.command.CommandDispatcher;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.io.QuicTransportParameters;
@@ -131,6 +133,7 @@ public final class BackendConnector {
 				player.onSwitchRequest(this::switchTo);
 			}
 			client.onClose(() -> {
+				player.onSwitchRequest(null);
 				current.close();
 				if (pending != null)
 					pending.close();
@@ -139,17 +142,22 @@ public final class BackendConnector {
 			current.connect();
 		}
 
-		void switchTo(BackendServer target) {
-			if (target.address().equals(current.server.address())) {
-				player.sendMessage("You are already on " + current.server.name() + ".");
+		void switchTo(BackendServer target, CompletableFuture<BackendSwitchResult> result) {
+			if (pending != null || current.switchResult != null) {
+				result.complete(BackendSwitchResult.IN_PROGRESS);
 				return;
 			}
-			if (pending != null || !current.playing) {
-				player.sendMessage("A server connection is already in progress.");
+			if (!current.playing) {
+				result.complete(BackendSwitchResult.NOT_READY);
+				return;
+			}
+			if (target.address().equals(current.server.address())) {
+				result.complete(BackendSwitchResult.ALREADY_CONNECTED);
 				return;
 			}
 			player.sendMessage("Connecting to " + target.name() + "...");
 			pending = new Session(this, target, -1);
+			pending.switchResult = result;
 			pending.connect();
 		}
 
@@ -171,6 +179,7 @@ public final class BackendConnector {
 			if (!current.playing && packet instanceof ClientReady ready && ready.gameplay()) {
 				current.playing = true;
 				player.sendMessage("Connected to " + current.server.name() + ".");
+				current.completeSwitch(BackendSwitchResult.CONNECTED);
 				LOGGER.info("{} ready on {}", player, current.server.name());
 			}
 			current.send(packet);
@@ -211,6 +220,9 @@ public final class BackendConnector {
 		private final BackendAssets assets = new BackendAssets();
 
 		private boolean playing;
+
+		// Follows the destination from pending through handoff until gameplay or close.
+		private CompletableFuture<BackendSwitchResult> switchResult;
 
 		/// Only initial game logins participate in ordered fallback. Editors and
 		/// explicit switches use -1 because they target a specific backend.
@@ -446,6 +458,13 @@ public final class BackendConnector {
 			});
 		}
 
+		void completeSwitch(BackendSwitchResult result) {
+			if (switchResult != null) {
+				switchResult.complete(result);
+				switchResult = null;
+			}
+		}
+
 		void fail(String message) {
 			if (closed)
 				return;
@@ -476,6 +495,7 @@ public final class BackendConnector {
 			if (!closed && ready && route.current == this)
 				player.currentBackend(null);
 			closed = true;
+			completeSwitch(client.active() ? BackendSwitchResult.FAILED : BackendSwitchResult.DISCONNECTED);
 			if (timeout != null)
 				timeout.cancel(false);
 			if (backend != null)

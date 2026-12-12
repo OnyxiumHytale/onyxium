@@ -4,6 +4,7 @@ import module java.base;
 import org.jetbrains.annotations.NotNull;
 
 import dev.onyxium.proxy.api.backend.BackendServer;
+import dev.onyxium.proxy.api.backend.BackendSwitchResult;
 import dev.onyxium.proxy.api.command.CommandSource;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 
@@ -27,6 +28,20 @@ public interface Player extends CommandSource {
 
 	/// The backend that acknowledged forwarding. Empty during login and after disconnect.
 	Optional<BackendServer> currentBackend();
+
+	/// Requests a seamless switch by configured backend name. Safe from any thread.
+	/// Plugins decide who may initiate a switch. The proxy reports connection progress
+	/// to the player and rejects overlapping requests without queuing them.
+	///
+	/// The current backend changes at handoff, before the client finishes loading.
+	/// The returned stage reports [BackendSwitchResult#CONNECTED] only once the
+	/// client confirms gameplay. Cancelling a dependent future does not stop the switch.
+	CompletionStage<BackendSwitchResult> switchBackend(@NotNull String name);
+
+	/// Resolves the destination by name so forwarding always uses the configured address.
+	default CompletionStage<BackendSwitchResult> switchBackend(@NotNull BackendServer backend) {
+		return switchBackend(backend.name());
+	}
 
 	/// Returns whether the client's connection is currently active.
 	///

@@ -134,7 +134,7 @@ public final class AuthenticationPacketHandler extends GenericPacketHandler {
 		if (!connection.active()) {
 			return;
 		}
-		var player = new ProxyPlayer(connection, identity, connect, login.proxy().permissionService());
+		var player = new ProxyPlayer(connection, identity, connect, login.proxy());
 		// The editor authenticates separately with the same UUID as its game session.
 		if (connect.clientType() == ClientType.EDITOR) {
 			var owner = login.players().player(identity.uniqueId()).orElse(null);

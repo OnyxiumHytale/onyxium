@@ -3,9 +3,10 @@ package dev.onyxium.proxy.player;
 import module java.base;
 import org.jetbrains.annotations.NotNull;
 
+import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.backend.BackendServer;
+import dev.onyxium.proxy.api.backend.BackendSwitchResult;
 import dev.onyxium.proxy.api.message.FormattedMessage;
-import dev.onyxium.proxy.api.permission.PermissionService;
 import dev.onyxium.proxy.api.player.Player;
 import dev.onyxium.proxy.auth.AuthenticatedProfile;
 import dev.onyxium.proxy.io.connection.DisconnectErrorCode;
@@ -19,13 +20,13 @@ import dev.onyxium.proxy.io.packet.chat.ServerMessage;
 /// Created only after mutual authentication and the optional password challenge succeed.
 public final class ProxyPlayer implements Player {
 
-	private final PermissionService permissions;
+	private final ProxyServer proxy;
 
 	private volatile BackendServer currentBackend;
 
 	private final Set<ProxyPlayer> editors = new HashSet<>();
 
-	private Consumer<BackendServer> switchRequest;
+	private BiConsumer<BackendServer, CompletableFuture<BackendSwitchResult>> switchRequest;
 
 	private final ProtocolConnection connection;
 
@@ -43,8 +44,8 @@ public final class ProxyPlayer implements Player {
 
 	private final HostAddress referralSource;
 
-	public ProxyPlayer(ProtocolConnection connection, AuthenticatedProfile profile, Connect connect, PermissionService permissions) {
-		this.permissions = Objects.requireNonNull(permissions, "permissions");
+	public ProxyPlayer(ProtocolConnection connection, AuthenticatedProfile profile, Connect connect, ProxyServer proxy) {
+		this.proxy = Objects.requireNonNull(proxy, "proxy");
 		this.connection = connection;
 		this.profile = profile;
 		protocolVersion = new ProtocolVersion(connect.protocolCrc(), connect.protocolBuildNumber());
@@ -94,16 +95,31 @@ public final class ProxyPlayer implements Player {
 		return true;
 	}
 
-	/// The command runs on a virtual thread. Only touch the route on its QUIC event loop.
-	public void switchBackend(BackendServer target) {
-		connection.eventLoop().execute(() -> {
-			if (active() && switchRequest != null) {
-				switchRequest.accept(target);
-			}
-		});
+	@Override
+	public CompletionStage<BackendSwitchResult> switchBackend(@NotNull String name) {
+		var target = proxy.backends().get(Objects.requireNonNull(name, "name"));
+		if (target == null)
+			return CompletableFuture.completedStage(BackendSwitchResult.UNKNOWN_BACKEND);
+
+		var result = new CompletableFuture<BackendSwitchResult>();
+		try {
+			connection.eventLoop().execute(() -> {
+				if (!active())
+					result.complete(BackendSwitchResult.DISCONNECTED);
+				else if (switchRequest == null)
+					result.complete(BackendSwitchResult.NOT_READY);
+				else
+					switchRequest.accept(target, result);
+			});
+		}
+		catch (RejectedExecutionException ignored) {
+			return CompletableFuture.completedStage(BackendSwitchResult.DISCONNECTED);
+		}
+		// Plugin continuations must never block the shared QUIC event loop.
+		return result.thenApplyAsync(Function.identity(), Thread::startVirtualThread);
 	}
 
-	public void onSwitchRequest(Consumer<BackendServer> handler) {
+	public void onSwitchRequest(BiConsumer<BackendServer, CompletableFuture<BackendSwitchResult>> handler) {
 		switchRequest = handler;
 	}
 
@@ -115,7 +131,7 @@ public final class ProxyPlayer implements Player {
 	/// Checks the current proxy provider. Backend permissions are separate.
 	@Override
 	public boolean hasPermission(String permission) {
-		return permissions.hasPermission(uuid(), permission);
+		return proxy.permissionService().hasPermission(uuid(), permission);
 	}
 
 	@Override

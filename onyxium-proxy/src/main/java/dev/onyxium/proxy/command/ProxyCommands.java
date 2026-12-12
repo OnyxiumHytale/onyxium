@@ -9,7 +9,6 @@ import dev.onyxium.proxy.api.command.ConsoleSource;
 import dev.onyxium.proxy.api.command.Greedy;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
-import dev.onyxium.proxy.player.ProxyPlayer;
 
 public final class ProxyCommands {
 
@@ -35,15 +34,17 @@ public final class ProxyCommands {
 		source.sendMessage("Online players (%d): %s".formatted(players.size(), names.isEmpty() ? "none" : names));
 	}
 
-	/// Experimental handoff between backends running the same asset set.
 	@Command(name = "onyxium server", permission = "onyxium.server", description = "Switch to a configured backend.")
-	public void server(ProxyPlayer player, String id) {
-		var target = proxy.backends().get(id);
-		if (target == null) {
-			player.sendMessage("Unknown server. Servers: " + String.join(", ", proxy.backends().keySet()));
-			return;
-		}
-		player.switchBackend(target);
+	public void server(Player player, String id) {
+		player.switchBackend(id).thenAccept(result -> {
+			switch (result) {
+				case UNKNOWN_BACKEND ->
+					player.sendMessage("Unknown server. Servers: " + String.join(", ", proxy.backends().keySet()));
+				case ALREADY_CONNECTED -> player.currentBackend()
+					.ifPresent(backend -> player.sendMessage("You are already on " + backend.name() + "."));
+				case NOT_READY, IN_PROGRESS -> player.sendMessage("A server connection is already in progress.");
+			}
+		});
 	}
 
 	@Command(name = "onyxium stop", permission = "onyxium.stop", description = "Shuts down the proxy")
