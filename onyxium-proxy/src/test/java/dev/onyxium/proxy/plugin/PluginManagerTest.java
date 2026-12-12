@@ -12,6 +12,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import dev.onyxium.proxy.api.ProxyServer;
+import dev.onyxium.proxy.api.plugin.PluginManifest;
 import dev.onyxium.proxy.lifecycle.LifecycleException;
 
 public class PluginManagerTest {
@@ -44,6 +45,21 @@ public class PluginManagerTest {
 		assertThat(callbacks).isEmpty();
 		assertThat(manager.plugins()).isEmpty();
 		assertThat(Files.readString(directory)).isEqualTo("existing file");
+	}
+
+	@Test
+	public void optionalDependenciesOrderStartupWithoutRequiringPresenceOrActivation() {
+		var addon = new PluginProbe(proxy, "addon", callbacks);
+		manager.register(new PluginManifest("addon", "1", "Addon", List.of("Oskar"), List.of(),
+				List.of("absent", "core", "dependent")), addon);
+		register("dependent", "addon");
+		register("core");
+		manager.start();
+		assertThat(callbacks).containsExactly("core.load", "addon.load", "dependent.load",
+				"core.enable", "addon.enable", "dependent.enable");
+		manager.disable("core");
+		assertThat(manager.isEnabled("addon")).isTrue();
+		manager.shutdown();
 	}
 
 	@Test

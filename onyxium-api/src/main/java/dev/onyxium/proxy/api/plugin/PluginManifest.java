@@ -15,13 +15,21 @@ import module java.base;
 /// @param version descriptive plugin version; no version constraints are evaluated
 /// @param main FQN of the entry class, such as `dev.onyxium.plugin.WelcomePlugin`
 /// @param authors names of the plugin's authors; at least one nonblank name is required
-/// @param dependencies optional required IDs; an omitted list becomes empty
-public record PluginManifest(String id, String version, String main, List<String> authors, List<String> dependencies) {
+/// @param dependencies required plugin IDs, empty when omitted
+/// @param optionalDependencies available plugins to load first and share classes with.
+/// Missing entries and edges that would introduce a cycle are ignored. Check
+/// [PluginService#isEnabled(String)] before using optional integrations.
+public record PluginManifest(String id, String version, String main, List<String> authors, List<String> dependencies,
+		List<String> optionalDependencies) {
 
 	public static final String RESOURCE_NAME = "onyxium.json";
 
 	public PluginManifest(String id, String version, String main, List<String> authors) {
 		this(id, version, main, authors, List.of());
+	}
+
+	public PluginManifest(String id, String version, String main, List<String> authors, List<String> dependencies) {
+		this(id, version, main, authors, dependencies, List.of());
 	}
 
 	public PluginManifest {
@@ -37,13 +45,15 @@ public record PluginManifest(String id, String version, String main, List<String
 		}
 		authors = List.copyOf(authors);
 		dependencies = dependencies == null ? List.of() : List.copyOf(dependencies);
-		for (var dependency : dependencies) {
+		optionalDependencies = optionalDependencies == null ? List.of() : List.copyOf(optionalDependencies);
+		var all = Stream.concat(dependencies.stream(), optionalDependencies.stream()).toList();
+		for (var dependency : all) {
 			requireText(dependency, "dependency");
 		}
-		if (dependencies.contains(id)) {
+		if (all.contains(id)) {
 			throw new IllegalArgumentException("Plugin '" + id + "' cannot depend on itself");
 		}
-		if (dependencies.stream().distinct().count() != dependencies.size()) {
+		if (all.stream().distinct().count() != all.size()) {
 			throw new IllegalArgumentException("Plugin '" + id + "' has duplicate dependencies");
 		}
 	}

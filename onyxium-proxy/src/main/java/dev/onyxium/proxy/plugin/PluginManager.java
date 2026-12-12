@@ -239,6 +239,14 @@ public final class PluginManager implements PluginService, Lifecycle {
 	}
 
 	List<Registration> resolveOrder() {
+		// Required edges always win. Add optional edges only when both startup
+		// order and class-loader delegation can remain acyclic.
+		for (var plugin : registrations.values()) {
+			for (var id : plugin.manifest.optionalDependencies()) {
+				if (registrations.containsKey(id) && !dependsOn(id, plugin.manifest.id(), new HashSet<>()))
+					plugin.loadDependencies.add(id);
+			}
+		}
 		var ordered = new ArrayList<Registration>();
 		var visiting = new LinkedHashSet<String>();
 		var visited = new HashSet<String>();
@@ -246,6 +254,14 @@ public final class PluginManager implements PluginService, Lifecycle {
 			visit(registration, visiting, visited, ordered);
 		}
 		return List.copyOf(ordered);
+	}
+
+	private boolean dependsOn(String id, String target, Set<String> seen) {
+		if (id.equals(target))
+			return true;
+		var registration = registrations.get(id);
+		return registration != null && seen.add(id) && registration.loadDependencies.stream()
+			.anyMatch(dependency -> dependsOn(dependency, target, seen));
 	}
 
 	void visit(Registration registration, Set<String> visiting, Set<String> visited, List<Registration> ordered) {
@@ -257,7 +273,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 			throw new LifecycleException("Plugin dependency cycle: " + visiting + " -> " + id);
 		}
 		visiting.add(id);
-		for (var dependencyId : registration.manifest.dependencies()) {
+		for (var dependencyId : registration.loadDependencies) {
 			var dependency = registrations.get(dependencyId);
 			if (dependency == null) {
 				throw new LifecycleException("Plugin '" + id + "' requires missing plugin '" + dependencyId + "'");
@@ -273,7 +289,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 		try {
 			Files.createDirectories(registration.dataDirectory);
 			if (registration.jar != null) {
-				var dependencies = registration.manifest.dependencies().stream()
+				var dependencies = registration.loadDependencies.stream()
 					.map(id -> registrations.get(id).classLoader).filter(Objects::nonNull).toList();
 				registration.classLoader = new PluginClassLoader(registration.jar, dependencies);
 				registration.plugin = registration.classLoader.instantiate(proxy);
@@ -419,6 +435,8 @@ public final class PluginManager implements PluginService, Lifecycle {
 
 		PluginManifest manifest;
 
+		final List<String> loadDependencies;
+
 		Plugin plugin;
 
 		Path dataDirectory;
@@ -437,6 +455,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 
 		Registration(PluginManifest manifest, Plugin plugin, Path dataDirectory) {
 			this.manifest = manifest;
+			this.loadDependencies = new ArrayList<>(manifest.dependencies());
 			this.plugin = plugin;
 			this.dataDirectory = dataDirectory;
 			this.logger = LoggerFactory.getLogger(manifest.id());
