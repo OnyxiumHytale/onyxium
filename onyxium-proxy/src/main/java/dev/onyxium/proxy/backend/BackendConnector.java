@@ -821,8 +821,7 @@ public final class BackendConnector {
 						});
 					}
 					else {
-						client.setPacketHandler(
-								new ForwardingPacketHandler(player, route.proxy.commandDispatcher(), route::forward));
+						client.setPacketHandler(new ForwardingPacketHandler(player, route.proxy, route::forward));
 					}
 					activate();
 					return;

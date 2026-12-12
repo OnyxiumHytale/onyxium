@@ -2,6 +2,8 @@ package dev.onyxium.proxy.api.command;
 
 import module java.base;
 
+import dev.onyxium.eventbus.EventBus;
+import dev.onyxium.proxy.api.event.CommandExecuteEvent;
 import dev.onyxium.proxy.api.plugin.Plugin;
 
 /// Registers command handlers and dispatches input to them.
@@ -13,6 +15,8 @@ public final class CommandDispatcher {
 
 	static final System.Logger LOGGER = System.getLogger(CommandDispatcher.class.getName());
 
+	private final EventBus events;
+
 	final ArgumentParser argumentParser = new ArgumentParser();
 
 	private final ReentrantLock registrationLock = new ReentrantLock();
@@ -21,6 +25,11 @@ public final class CommandDispatcher {
 
 	/// Creates a dispatcher with no registered commands.
 	public CommandDispatcher() {
+		this(new EventBus());
+	}
+
+	public CommandDispatcher(EventBus events) {
+		this.events = Objects.requireNonNull(events);
 	}
 
 	/// {@return the parser used to convert command arguments}
@@ -105,15 +114,24 @@ public final class CommandDispatcher {
 
 	/// Processes command input on the calling thread. A leading `/` is optional.
 	///
-	/// Returns `false` when the first word matches no registered command or alias, so the host can forward it.
+	/// Returns `false` for unknown commands unless a listener cancels or fails during the decision.
 	/// A recognised command returns `true` even if its arguments are invalid, access is denied or its handler fails.
 	///
 	/// @param source the caller executing the command
 	/// @param command the complete command input
 	/// @return whether the dispatcher handled the input
 	public boolean dispatch(CommandSource source, String command) {
-		Objects.requireNonNull(source, "source");
-		var input = new CommandInput(Objects.requireNonNull(command, "command"));
+		var event = new CommandExecuteEvent(source, command);
+		try {
+			events.postEvent(event);
+		}
+		catch (RuntimeException failure) {
+			LOGGER.log(System.Logger.Level.WARNING, "Command listener failed", failure);
+			return true;
+		}
+		if (event.isCancelled())
+			return true;
+		var input = new CommandInput(command);
 		var root = input.literal().toLowerCase(Locale.ROOT);
 		var node = tree.roots().get(root);
 

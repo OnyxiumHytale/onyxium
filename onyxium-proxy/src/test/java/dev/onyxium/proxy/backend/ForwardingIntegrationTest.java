@@ -47,11 +47,14 @@ import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import org.junit.After;
 import org.junit.Test;
 
+import dev.onyxium.eventbus.Subscribe;
 import dev.onyxium.forwarding.ForwardingToken;
 import dev.onyxium.proxy.OnyxiumProxy;
 import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.command.Command;
 import dev.onyxium.proxy.api.command.ConsoleSource;
+import dev.onyxium.proxy.api.event.CommandExecuteEvent;
+import dev.onyxium.proxy.api.event.PlayerChatEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
 import dev.onyxium.proxy.auth.AuthenticatedProfile;
@@ -183,9 +186,28 @@ public class ForwardingIntegrationTest {
 		assertChatResponse(game, "/onyxium players extra",
 				new ServerMessage(FormattedMessage.text("Too many arguments. Usage: /onyxium players")));
 
+		server.eventBus().registerHandler(this);
+		game.writeAndFlush(new ChatMessage("blocked")).sync();
+		game.writeAndFlush(new ChatMessage("/blocked")).sync();
+		game.writeAndFlush(new ChatMessage("/proxy")).sync();
+		assertChatResponse(game, "rewrite", new ChatMessage("edited"));
 		assertChatResponse(game, "onyxium", new ChatMessage("onyxium"));
 		assertChatResponse(game, " /onyxium", new ChatMessage(" /onyxium"));
 		assertChatResponse(game, "/backend \"unfinished", new ChatMessage("/backend \"unfinished"));
+	}
+
+	@Subscribe
+	public void chat(PlayerChatEvent event) {
+		if (event.message().equals("blocked"))
+			event.cancel();
+		if (event.message().equals("rewrite"))
+			event.setMessage("edited");
+	}
+
+	@Subscribe
+	public void command(CommandExecuteEvent event) {
+		if (event.command().equals("/blocked") || event.command().equals("/proxy"))
+			event.cancel();
 	}
 
 	void assertChatResponse(QuicStreamChannel game, String input, Packet expected) throws Exception {

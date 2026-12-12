@@ -32,6 +32,8 @@ public final class ProxyPlayer implements Player {
 
 	private volatile BackendServer currentBackend;
 
+	private long backendSession;
+
 	private String initialBackend;
 
 	private BackendServer lastPlayed;
@@ -104,6 +106,12 @@ public final class ProxyPlayer implements Player {
 			editor.disconnect(FormattedMessage.text("Your game left this backend."));
 		editors.clear();
 		currentBackend = backend;
+		backendSession++;
+	}
+
+	/// Read on the event loop to detect even a round trip to the same destination.
+	public long backendSession() {
+		return backendSession;
 	}
 
 	/// The previous destination is captured before dispatch, even if its transport closes.

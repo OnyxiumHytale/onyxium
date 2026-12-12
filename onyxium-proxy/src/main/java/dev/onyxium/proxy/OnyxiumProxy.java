@@ -31,7 +31,7 @@ public final class OnyxiumProxy implements ProxyServer, Lifecycle {
 
 	EventBus eventBus = new EventBus();
 
-	CommandDispatcher commandDispatcher = new CommandDispatcher();
+	CommandDispatcher commandDispatcher = new CommandDispatcher(eventBus);
 
 	ProxyConsole console = new ProxyConsole(commandDispatcher);
 
