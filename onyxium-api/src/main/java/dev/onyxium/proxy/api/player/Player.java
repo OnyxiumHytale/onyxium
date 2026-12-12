@@ -5,6 +5,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import dev.onyxium.proxy.api.backend.BackendServer;
+import dev.onyxium.proxy.api.backend.BackendSwitchResponse;
 import dev.onyxium.proxy.api.backend.BackendSwitchResult;
 import dev.onyxium.proxy.api.command.CommandSource;
 import dev.onyxium.proxy.api.message.FormattedMessage;
@@ -40,9 +41,9 @@ public interface Player extends CommandSource {
 	///
 	/// @see dev.onyxium.proxy.api.event.BackendPreConnectEvent
 	/// @see dev.onyxium.proxy.api.event.BackendConnectedEvent
-	default CompletionStage<BackendSwitchResult> switchBackend(@NotNull String name) {
-		var result = new CompletableFuture<BackendSwitchResult>();
-		switchBackend(name, null, (status, _) -> result.complete(status));
+	default CompletionStage<BackendSwitchResponse> switchBackend(@NotNull String name) {
+		var result = new CompletableFuture<BackendSwitchResponse>();
+		switchBackend(name, null, (status, reason) -> result.complete(new BackendSwitchResponse(status, reason)));
 		return result.minimalCompletionStage();
 	}
 
@@ -59,7 +60,7 @@ public interface Player extends CommandSource {
 			@NotNull BiConsumer<BackendSwitchResult, @Nullable FormattedMessage> onComplete);
 
 	/// Resolves the destination by name so forwarding always uses the configured address.
-	default CompletionStage<BackendSwitchResult> switchBackend(@NotNull BackendServer backend) {
+	default CompletionStage<BackendSwitchResponse> switchBackend(@NotNull BackendServer backend) {
 		return switchBackend(backend.name());
 	}
 

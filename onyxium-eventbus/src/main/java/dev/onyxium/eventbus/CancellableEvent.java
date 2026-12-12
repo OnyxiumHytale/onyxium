@@ -9,6 +9,10 @@ public interface CancellableEvent extends Event {
 	/// @return `true` if cancelled
 	boolean isCancelled();
 
+	default void cancel() {
+		setCancelled(true);
+	}
+
 	/// Updates this event's cancellation state.
 	///
 	/// @param cancelled `true` to cancel, `false` to clear cancellation

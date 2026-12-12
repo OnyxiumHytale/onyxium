@@ -5,9 +5,7 @@ import java.util.Objects;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import dev.onyxium.eventbus.CancellableEvent;
 import dev.onyxium.proxy.api.backend.BackendServer;
-import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
 
 /// Fired before opening a game connection to a backend. Listeners run on a virtual
@@ -17,7 +15,7 @@ import dev.onyxium.proxy.api.player.Player;
 /// server command displays the cancellation reason. API requests are silent.
 /// During login or recovery a cancellation skips that destination and the next
 /// candidate gets its own event.
-public final class BackendPreConnectEvent implements CancellableEvent {
+public final class BackendPreConnectEvent extends CancellableConnectionEvent {
 
 	private final Player player;
 
@@ -26,10 +24,6 @@ public final class BackendPreConnectEvent implements CancellableEvent {
 	private final BackendServer backend;
 
 	private final boolean recovery;
-
-	private boolean cancelled;
-
-	private FormattedMessage cancelledMessage = FormattedMessage.text("Connection blocked");
 
 	public BackendPreConnectEvent(@NotNull Player player, @Nullable BackendServer previousBackend,
 			@NotNull BackendServer backend) {
@@ -61,25 +55,6 @@ public final class BackendPreConnectEvent implements CancellableEvent {
 	/// True when the proxy is finding a replacement for a lost backend.
 	public boolean isRecovery() {
 		return recovery;
-	}
-
-	@Override
-	public boolean isCancelled() {
-		return cancelled;
-	}
-
-	@Override
-	public void setCancelled(boolean cancelled) {
-		this.cancelled = cancelled;
-	}
-
-	public @NotNull FormattedMessage getCancelledMessage() {
-		return cancelledMessage;
-	}
-
-	/// Sets the reason displayed if the event is cancelled.
-	public void setFormattedMessage(@NotNull FormattedMessage cancelledMessage) {
-		this.cancelledMessage = Objects.requireNonNull(cancelledMessage, "cancelledMessage");
 	}
 
 }
