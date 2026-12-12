@@ -90,7 +90,7 @@ public final class EventBus {
 	}
 
 	/// Delivers the event on the calling thread. Does nothing if its exact class has
-	/// no subscribers. A subscriber failure stops delivery to remaining subscribers.
+	/// no subscribers. Only failures during cancellable events propagate to the caller.
 	///
 	/// @param event the event to deliver
 	/// @throws RuntimeException if a subscriber throws, wrapping the cause

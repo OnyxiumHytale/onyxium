@@ -34,10 +34,11 @@ public final class EventHandler<T extends Event> {
 	}
 
 	/// Invokes a snapshot of the registered subscribers on the calling thread.
-	/// Cancellation does not skip subscribers; a subscriber failure stops delivery.
+	/// Listener failures on notifications are isolated. A failed cancellable decision
+	/// propagates to its caller so access checks can fail closed.
 	///
 	/// @param event the event to deliver
-	/// @throws RuntimeException if a subscriber invocation fails, wrapping the cause
+	/// @throws RuntimeException if a cancellable event listener fails
 	public void dispatch(T event) {
 		var snapshot = registrations;
 
@@ -46,7 +47,10 @@ public final class EventHandler<T extends Event> {
 				registration.handle().invoke(event);
 			}
 			catch (Throwable e) {
-				throw new RuntimeException(e);
+				if (event instanceof CancellableEvent)
+					throw new RuntimeException(e);
+				System.getLogger(EventHandler.class.getName())
+					.log(System.Logger.Level.WARNING, "Listener failed for " + event.getClass().getName(), e);
 			}
 		}
 	}
