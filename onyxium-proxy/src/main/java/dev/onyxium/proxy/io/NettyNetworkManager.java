@@ -225,6 +225,8 @@ public final class NettyNetworkManager implements NetworkManager {
 	}
 
 	private void shutdownEventLoopGroup() {
+		if (backendConnector != null)
+			backendConnector.close();
 		if (this.eventLoopGroup != null) {
 			this.eventLoopGroup.shutdownGracefully().syncUninterruptibly();
 			this.eventLoopGroup = null;

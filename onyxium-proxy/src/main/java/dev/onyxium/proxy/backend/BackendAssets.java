@@ -75,7 +75,8 @@ final class BackendAssets {
 
 	/// Snapshot the changed tables on the event loop, then transcode them off it.
 	/// A failed conversion must leave the player on their original backend.
-	CompletableFuture<List<UnknownPacket>> prepareChanges(BackendAssets previous, CommonAssets.Transfer transfer) {
+	CompletableFuture<List<UnknownPacket>> prepareChanges(BackendAssets previous, CommonAssets.Transfer transfer,
+			AssetWorkers workers) {
 		var changed = new ArrayList<UnknownPacket>();
 		var files = new ArrayList<UnknownPacket>();
 		for (var frame : pending) {
@@ -89,7 +90,7 @@ final class BackendAssets {
 		}
 		pending.clear();
 		pendingBytes = 0;
-		return CompletableFuture.supplyAsync(() -> {
+		return workers.submit(() -> {
 			var updates = new ArrayList<UnknownPacket>();
 			transfer.appendTo(updates, files);
 			for (var frame : changed)

@@ -77,7 +77,7 @@ import dev.onyxium.proxy.util.SelfSignedCertificate;
 
 /// The client, its active backend and any replacement share one event loop.
 /// Only the active backend can forward traffic to the client.
-public final class BackendConnector {
+public final class BackendConnector implements AutoCloseable {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(BackendConnector.class);
 
@@ -91,6 +91,8 @@ public final class BackendConnector {
 	private final List<String> initialServers;
 
 	private final PluginAssets pluginAssets;
+
+	private final AssetWorkers workers = new AssetWorkers();
 
 	private record Manifest(UnknownPacket backend, UnknownPacket login) {
 	}
@@ -125,6 +127,11 @@ public final class BackendConnector {
 			.applicationProtocols("hytale/3")
 			.earlyData(false)
 			.build();
+	}
+
+	@Override
+	public void close() {
+		workers.close();
 	}
 
 	private ChannelFuture bindTransport(EventLoop loop) {
@@ -876,7 +883,7 @@ public final class BackendConnector {
 					}
 					context.pipeline().get(PacketDecoder.class).authenticated();
 					if (route.pending == Session.this) {
-						setup = new SwitchSetup(route.current.assets, assets, client.eventLoop(),
+						setup = new SwitchSetup(route.current.assets, assets, client.eventLoop(), workers,
 								Session.this::setupReply);
 						scheduleTimeout();
 						return;

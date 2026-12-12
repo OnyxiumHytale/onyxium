@@ -65,11 +65,11 @@ final class CommonAssets {
 
 	/// Compare paths as well as hashes. Two packs can override the same name,
 	/// or use the same bytes under different names.
-	CompletableFuture<Transfer> changesFrom(CommonAssets previous) {
+	CompletableFuture<Transfer> changesFrom(CommonAssets previous, AssetWorkers workers) {
 		var source = previous.settings;
 		var target = settings;
 		var changes = Map.copyOf(previous.edits);
-		return CompletableFuture.supplyAsync(() -> {
+		return workers.submit(() -> {
 			if (changes.isEmpty() && target.sameContent(source))
 				return new Transfer(files(REQUEST, List.of()), List.of(), null);
 			var known = new HashMap<String, String>();

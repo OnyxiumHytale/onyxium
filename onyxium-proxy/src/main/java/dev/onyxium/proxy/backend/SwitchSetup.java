@@ -29,6 +29,8 @@ final class SwitchSetup {
 
 	private final Executor eventLoop;
 
+	private final AssetWorkers workers;
+
 	private final BiConsumer<Packet, Throwable> reply;
 
 	private boolean requested;
@@ -43,10 +45,12 @@ final class SwitchSetup {
 
 	private List<UnknownPacket> updates;
 
-	SwitchSetup(BackendAssets source, BackendAssets target, Executor eventLoop, BiConsumer<Packet, Throwable> reply) {
+	SwitchSetup(BackendAssets source, BackendAssets target, Executor eventLoop, AssetWorkers workers,
+			BiConsumer<Packet, Throwable> reply) {
 		this.source = source;
 		this.target = target;
 		this.eventLoop = eventLoop;
+		this.workers = workers;
 		this.reply = reply;
 	}
 
@@ -66,7 +70,7 @@ final class SwitchSetup {
 					throw new IllegalStateException("Duplicate WorldSettings");
 				requested = true;
 				sourceRevision = source.revision();
-				target.common.changesFrom(source.common).whenCompleteAsync((changes, failure) -> {
+				target.common.changesFrom(source.common, workers).whenCompleteAsync((changes, failure) -> {
 					transfer = changes;
 					reply.accept(failure == null ? changes.request() : null, failure);
 				}, eventLoop);
@@ -79,7 +83,7 @@ final class SwitchSetup {
 					reply.accept(radius, null);
 				// Only admit the player after the complete transfer is verified.
 				targetRevision = target.revision();
-				target.prepareChanges(source, transfer).whenCompleteAsync((packets, failure) -> {
+				target.prepareChanges(source, transfer, workers).whenCompleteAsync((packets, failure) -> {
 					updates = packets;
 					reply.accept(FINALIZE, failure);
 				}, eventLoop);
