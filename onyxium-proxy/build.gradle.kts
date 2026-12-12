@@ -1,6 +1,6 @@
 plugins {
     alias(libs.plugins.shadow)
-    id("com.gorylenko.gradle-git-properties") version "4.0.1"
+    id("onyxium.build-info")
 }
 
 abstract class MockitoAgentProvider : CommandLineArgumentProvider {
@@ -76,13 +76,4 @@ tasks.test {
     jvmArgumentProviders.add(objects.newInstance<MockitoAgentProvider>().apply {
         agentJar.from(mockitoAgent)
     })
-}
-
-gitProperties {
-    keys = listOf(
-        "git.build.version",
-        "git.commit.id",
-        "git.commit.id.abbrev",
-        "git.dirty"
-    )
 }

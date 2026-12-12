@@ -15,7 +15,7 @@ public record BuildInfo(String version, String commit, boolean dirty) implements
 
     static BuildInfo load() {
         var properties = new Properties();
-        try (var stream = BuildInfo.class.getResourceAsStream("/git.properties")) {
+        try (var stream = BuildInfo.class.getResourceAsStream("/META-INF/onyxium-proxy/git.properties")) {
             if (stream == null) {
                 LOGGER.warn("Build information is missing from this build");
             }

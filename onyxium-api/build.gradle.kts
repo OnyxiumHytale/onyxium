@@ -1,6 +1,8 @@
 plugins {
-    `java-library`
+    id("onyxium.publishing")
 }
+
+description = "Public API for developing Onyxium proxy plugins."
 
 dependencies {
     api(libs.guava)
@@ -9,4 +11,9 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.assertj)
+}
+
+// Allow retrying the API alone if the event bus release was already published.
+tasks.withType<PublishToMavenRepository>().configureEach {
+    mustRunAfter(":onyxium-eventbus:publish")
 }

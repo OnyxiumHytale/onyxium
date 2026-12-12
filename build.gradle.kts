@@ -19,6 +19,20 @@ buildscript {
 plugins {
     java
     alias(libs.plugins.spotless)
+    id("com.gorylenko.gradle-git-properties") version "4.0.1"
+}
+
+gitProperties {
+    keys = listOf("git.build.version", "git.commit.id", "git.commit.id.abbrev", "git.dirty")
+}
+
+// The plugin tracks Git refs but local edits can change the dirty flag without moving HEAD.
+val buildInfo = tasks.named("generateGitProperties") {
+    outputs.upToDateWhen { false }
+}
+
+configurations.consumable("buildInfo") {
+    outgoing.artifact(buildInfo)
 }
 
 class SpringJavaFormatter : FormatterFunc, Serializable {
@@ -55,6 +69,14 @@ allprojects {
             trimTrailingWhitespace()
             endWithNewline()
         }
+    }
+}
+
+spotless {
+    format("buildLogic") {
+        target("build-logic/*.gradle.kts", "build-logic/src/**/*.gradle.kts")
+        trimTrailingWhitespace()
+        endWithNewline()
     }
 }
 
