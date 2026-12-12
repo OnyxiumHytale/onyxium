@@ -27,6 +27,10 @@ final class BackendAssets {
 
 	private final List<UnknownPacket> pending = new ArrayList<>();
 
+	final CommonAssets common = new CommonAssets();
+
+	private boolean loaded;
+
 	private int pendingBytes;
 
 	private int revision;
@@ -36,9 +40,19 @@ final class BackendAssets {
 	}
 
 	void record(Packet packet, boolean switching) {
-		if (!(packet instanceof UnknownPacket frame) || !isRegistry(frame.id()))
+		if (!(packet instanceof UnknownPacket frame))
 			return;
-		frame.updateChecksum(checksums.computeIfAbsent(frame.id(), ignored -> new CRC32C()));
+		int id = frame.id();
+		if (id == SwitchSetup.WORLD_LOAD_FINISHED)
+			loaded = true;
+		if (isRegistry(id)) {
+			frame.updateChecksum(checksums.computeIfAbsent(id, ignored -> new CRC32C()));
+		}
+		else if (loaded && (id == CommonAssets.INITIALIZE || id == CommonAssets.REMOVE)) {
+			common.edited(frame);
+		}
+		else if (!switching || id < CommonAssets.INITIALIZE || id > CommonAssets.FINALIZE)
+			return;
 		revision++;
 		if (switching) {
 			pendingBytes += 8 + frame.payloadSize();
@@ -50,36 +64,52 @@ final class BackendAssets {
 
 	/// Snapshot the changed tables on the event loop, then transcode them off it.
 	/// A failed conversion must leave the player on their original backend.
-	CompletableFuture<List<UnknownPacket>> prepareChanges(BackendAssets previous) {
+	CompletableFuture<List<UnknownPacket>> prepareChanges(BackendAssets previous, CommonAssets.Transfer transfer) {
 		var changed = new ArrayList<UnknownPacket>();
+		var files = new ArrayList<UnknownPacket>();
 		for (var frame : pending) {
+			if (!isRegistry(frame.id())) {
+				files.add(frame);
+				continue;
+			}
 			var before = previous.checksums.get(frame.id());
 			if (before == null || before.getValue() != checksums.get(frame.id()).getValue())
 				changed.add(frame);
 		}
 		pending.clear();
 		pendingBytes = 0;
-		if (changed.isEmpty())
-			return CompletableFuture.completedFuture(List.of());
-		return CompletableFuture.supplyAsync(() -> changed.stream().map(BackendAssets::liveUpdate).toList());
+		return CompletableFuture.supplyAsync(() -> {
+			var updates = new ArrayList<UnknownPacket>();
+			transfer.appendTo(updates, files);
+			for (var frame : changed)
+				updates.add(liveUpdate(frame));
+			return updates;
+		});
+	}
+
+	static byte[] decompress(UnknownPacket frame) {
+		var bytes = frame.bytes();
+		var size = Zstd.getFrameContentSize(bytes, 8, frame.payloadSize());
+		if (size <= 0 || size > MAX_TABLE_BYTES)
+			throw new IllegalArgumentException("Invalid asset packet size");
+		var data = new byte[(int) size];
+		if (Zstd.decompressByteArray(data, 0, data.length, bytes, 8, frame.payloadSize()) != size)
+			throw new IllegalArgumentException("Incomplete asset packet");
+		return data;
 	}
 
 	/// Hytale only accepts Init during setup. Use the same operation as a live
 	/// asset edit, preserving subsequent AddOrUpdate and Remove frames verbatim.
 	private static UnknownPacket liveUpdate(UnknownPacket frame) {
-		var bytes = frame.bytes();
-		var size = Zstd.getFrameContentSize(bytes, 8, frame.payloadSize());
+		var table = decompress(frame);
 		// Only BlockBreakingDecals, ItemCategories and ViewBobbing omit the
 		// nullable field mask before UpdateType in the 0.8.1 wire format.
 		int offset = switch (frame.id()) {
 			case 45, 56, 76 -> 0;
 			default -> 1;
 		};
-		if (size <= offset || size > MAX_TABLE_BYTES)
+		if (table.length <= offset)
 			throw new IllegalArgumentException("Invalid asset table size");
-		var table = new byte[(int) size];
-		if (Zstd.decompressByteArray(table, 0, table.length, bytes, 8, frame.payloadSize()) != size)
-			throw new IllegalArgumentException("Incomplete asset table");
 		if (table[offset] == ADD_OR_UPDATE || table[offset] == REMOVE)
 			return frame;
 		if (table[offset] != INIT)

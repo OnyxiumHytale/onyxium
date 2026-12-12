@@ -2,32 +2,36 @@ package dev.onyxium.proxy.backend;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.Executor;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 import dev.onyxium.proxy.io.packet.Packet;
 import dev.onyxium.proxy.io.packet.UnknownPacket;
 
-/// Complete Hytale 0.8.1 setup upstream. BackendAssets handles registry changes,
-/// but both worlds must still share common files such as textures and models.
+/// Negotiate common files and registry changes upstream while the client keeps
+/// playing on its original backend.
 final class SwitchSetup {
 
 	static final int VIEW_RADIUS = 32;
 
 	private static final int JOIN_WORLD = 104;
 
-	private static final int WORLD_SETTINGS = 20;
-
-	private static final int WORLD_LOAD_FINISHED = 22;
-
-	// RequestAssets (23), Zstd single raw block containing a present, empty array [1, 0].
-	static final UnknownPacket REQUEST_NONE = frame(23, HexFormat.of().parseHex("28b52ffd20021100000100"));
+	static final int WORLD_LOAD_FINISHED = 22;
 
 	static final UnknownPacket FINALIZE = frame(33);
 
+	private final BackendAssets source;
+
+	private final BackendAssets target;
+
+	private final Executor eventLoop;
+
+	private final BiConsumer<Packet, Throwable> reply;
+
 	private boolean requested;
+
+	private CommonAssets.Transfer transfer;
 
 	private boolean loaded;
 
@@ -37,18 +41,15 @@ final class SwitchSetup {
 
 	private List<UnknownPacket> updates;
 
-	/// Hold SetupFinalize until every changed registry is safe to send in play.
-	void prepare(BackendAssets source, BackendAssets target, Executor eventLoop, Consumer<Throwable> complete) {
-		sourceRevision = source.revision();
-		targetRevision = target.revision();
-		target.prepareChanges(source).whenCompleteAsync((packets, failure) -> {
-			updates = packets;
-			complete.accept(failure);
-		}, eventLoop);
+	SwitchSetup(BackendAssets source, BackendAssets target, Executor eventLoop, BiConsumer<Packet, Throwable> reply) {
+		this.source = source;
+		this.target = target;
+		this.eventLoop = eventLoop;
+		this.reply = reply;
 	}
 
 	/// An editor can change either set of assets while the destination is loading.
-	List<UnknownPacket> updates(BackendAssets source, BackendAssets target) {
+	List<UnknownPacket> updates() {
 		if (sourceRevision != source.revision() || targetRevision != target.revision())
 			throw new IllegalStateException("Assets changed during the switch");
 		return updates;
@@ -56,21 +57,30 @@ final class SwitchSetup {
 
 	/// Returns the world transition once the new backend has admitted the player.
 	/// The destination's definitions stay buffered until this succeeds.
-	Packet accept(Packet packet, Packet radius, Consumer<Packet> send, Runnable prepare) {
+	Packet accept(Packet packet, Packet radius) {
 		switch (packet.id()) {
-			case WORLD_SETTINGS -> {
+			case CommonAssets.WORLD_SETTINGS -> {
 				if (requested)
 					throw new IllegalStateException("Duplicate WorldSettings");
 				requested = true;
-				send.accept(REQUEST_NONE);
+				sourceRevision = source.revision();
+				target.common.changesFrom(source.common).whenCompleteAsync((changes, failure) -> {
+					transfer = changes;
+					reply.accept(failure == null ? changes.request() : null, failure);
+				}, eventLoop);
 			}
 			case WORLD_LOAD_FINISHED -> {
-				if (!requested || loaded)
+				if (transfer == null || loaded)
 					throw new IllegalStateException("Unexpected WorldLoadFinished");
 				loaded = true;
 				if (radius != null)
-					send.accept(radius);
-				prepare.run();
+					reply.accept(radius, null);
+				// Only admit the player after the complete transfer is verified.
+				targetRevision = target.revision();
+				target.prepareChanges(source, transfer).whenCompleteAsync((packets, failure) -> {
+					updates = packets;
+					reply.accept(FINALIZE, failure);
+				}, eventLoop);
 			}
 			case JOIN_WORLD -> {
 				if (updates == null || !(packet instanceof UnknownPacket join) || join.payloadSize() != 17)

@@ -6,7 +6,9 @@ import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
@@ -61,6 +63,9 @@ public final class BackendConnector {
 	private static final Logger LOGGER = LoggerFactory.getLogger(BackendConnector.class);
 
 	private final List<BackendServer> servers;
+
+	// Share the multi-megabyte manifest across players on the same backend.
+	private final Map<BackendServer, UnknownPacket> manifests = new ConcurrentHashMap<>();
 
 	private final ForwardingToken tokens;
 
@@ -352,17 +357,15 @@ public final class BackendConnector {
 			});
 		}
 
-		void prepareAssets() {
-			setup.prepare(route.current.assets, assets, client.eventLoop(), failure -> {
-				if (closed || !client.active())
-					return;
-				if (failure != null) {
-					LOGGER.debug("Could not prepare assets for {}", server.name(), failure);
-					fail("Could not prepare the destination's assets.");
-					return;
-				}
-				send(SwitchSetup.FINALIZE);
-			});
+		void setupReply(Packet packet, Throwable failure) {
+			if (closed || !client.active())
+				return;
+			if (failure != null) {
+				LOGGER.debug("Could not prepare assets for {}", server.name(), failure);
+				fail("Could not prepare the destination's assets.");
+				return;
+			}
+			send(packet);
 		}
 
 		void activate() {
@@ -502,12 +505,16 @@ public final class BackendConnector {
 							crash ? DisconnectErrorCode.CRASH : DisconnectErrorCode.NO_ERROR);
 					return;
 				}
-				if (ready || setup != null)
+				if (ready || setup != null) {
+					if (packet instanceof UnknownPacket frame && frame.id() == CommonAssets.WORLD_SETTINGS)
+						assets.common.settings(
+								manifests.compute(server, (key, cached) -> frame.sameContent(cached) ? cached : frame));
 					assets.record(packet, setup != null);
+				}
 				if (setup != null) {
-					var join = setup.accept(packet, route.viewRadius, Session.this::send, Session.this::prepareAssets);
+					var join = setup.accept(packet, route.viewRadius);
 					if (join != null && !closed) {
-						var updates = setup.updates(route.current.assets, assets);
+						var updates = setup.updates();
 						setup = null;
 						route.handoff(join, updates);
 					}
@@ -521,7 +528,8 @@ public final class BackendConnector {
 					}
 					context.pipeline().get(PacketDecoder.class).authenticated();
 					if (route.pending == Session.this) {
-						setup = new SwitchSetup();
+						setup = new SwitchSetup(route.current.assets, assets, client.eventLoop(),
+								Session.this::setupReply);
 						timeout.cancel(false);
 						timeout = client.eventLoop()
 							.schedule(() -> fail("Backend setup timed out."), 30, TimeUnit.SECONDS);

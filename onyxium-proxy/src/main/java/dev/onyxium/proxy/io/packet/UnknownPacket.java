@@ -2,6 +2,7 @@ package dev.onyxium.proxy.io.packet;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.zip.Checksum;
 
 import io.netty.buffer.ByteBuf;
@@ -31,6 +32,10 @@ public final class UnknownPacket implements Packet {
 
 	public byte[] bytes() {
 		return bytes.clone();
+	}
+
+	public boolean sameContent(UnknownPacket other) {
+		return other != null && Arrays.equals(bytes, other.bytes);
 	}
 
 	/// Include the frame boundary without copying or decompressing large asset packets.
