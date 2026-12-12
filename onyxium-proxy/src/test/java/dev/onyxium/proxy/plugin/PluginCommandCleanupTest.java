@@ -150,9 +150,12 @@ public class PluginCommandCleanupTest {
 
 		@Override
 		public void enable() {
-			proxyServer().commandDispatcher().registerHandler(this, handler);
+			var dispatcher = proxyServer().commandDispatcher();
+			if (handler instanceof FirstCommands)
+				dispatcher.argumentParser().register(FirstCommands.class, ignored -> (FirstCommands) handler);
+			dispatcher.registerHandler(handler);
 			if (providePermissions) {
-				proxyServer().permissionService().register(this, (player, permission) -> true);
+				proxyServer().permissionService().register((player, permission) -> true);
 			}
 			fail(Failure.ENABLE);
 		}

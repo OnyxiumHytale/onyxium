@@ -2,26 +2,31 @@ package dev.onyxium.proxy.api.command;
 
 import module java.base;
 
+import dev.onyxium.proxy.api.plugin.Plugin;
+
 /// Converts command arguments to Java values.
 ///
 /// Primitive types return boxed values. Enum and boolean values ignore case; floating-point values must be finite.
-/// Register custom converters before registering their command handlers and before using the parser across threads.
+/// Register custom converters before registering their command handlers so their types can be validated.
 public final class ArgumentParser {
 
-	Map<Class<?>, Function<String, ?>> converters = new HashMap<>();
+	private record Converter(Object owner, Function<String, ?> parse) {
+	}
+
+	private final Map<Class<?>, Converter> converters = new ConcurrentHashMap<>();
 
 	/// Creates a parser with converters for strings, primitive values, UUIDs and enums.
 	public ArgumentParser() {
-		converters.put(String.class, Function.identity());
-		converters.put(Byte.class, Byte::valueOf);
-		converters.put(Short.class, Short::valueOf);
-		converters.put(Integer.class, Integer::valueOf);
-		converters.put(Long.class, Long::valueOf);
-		converters.put(Float.class, Float::valueOf);
-		converters.put(Double.class, Double::valueOf);
-		converters.put(Boolean.class, Boolean::valueOf);
-		converters.put(Character.class, input -> input.charAt(0));
-		converters.put(UUID.class, UUID::fromString);
+		register(null, String.class, Function.identity());
+		register(null, Byte.class, Byte::valueOf);
+		register(null, Short.class, Short::valueOf);
+		register(null, Integer.class, Integer::valueOf);
+		register(null, Long.class, Long::valueOf);
+		register(null, Float.class, Float::valueOf);
+		register(null, Double.class, Double::valueOf);
+		register(null, Boolean.class, Boolean::valueOf);
+		register(null, Character.class, input -> input.charAt(0));
+		register(null, UUID.class, UUID::fromString);
 	}
 
 	/// Converts input to the requested type.
@@ -56,13 +61,14 @@ public final class ArgumentParser {
 		Objects.requireNonNull(exceptionSupplier, "exceptionSupplier");
 
 		var type = boxed(targetType);
-		if (!supports(type) || type == Character.class && input.length() != 1) {
+		var converter = converters.get(type);
+		if ((!type.isEnum() && converter == null) || (type == Character.class && input.length() != 1)) {
 			throw exceptionSupplier.get();
 		}
 
 		Object value;
 		try {
-			value = type.isEnum() ? enumValue(input, type) : converters.get(type).apply(input);
+			value = type.isEnum() ? enumValue(input, type) : converter.parse().apply(input);
 		}
 		catch (IllegalArgumentException _) {
 			throw exceptionSupplier.get();
@@ -93,6 +99,11 @@ public final class ArgumentParser {
 	/// @param converter converts text to a value of that type
 	/// @throws IllegalArgumentException if the type is an enum or already has a converter
 	public <T> void register(Class<T> targetType, Function<String, T> converter) {
+		register(Plugin.registrationOwner(), targetType, converter);
+	}
+
+	/// Converters registered with a plugin owner are removed along with its commands.
+	public <T> void register(Object owner, Class<T> targetType, Function<String, T> converter) {
 		var type = boxed(Objects.requireNonNull(targetType, "targetType"));
 		Objects.requireNonNull(converter, "converter");
 
@@ -100,10 +111,14 @@ public final class ArgumentParser {
 			throw new IllegalArgumentException("Enums already have a built-in converter.");
 		}
 
-		var existing = converters.putIfAbsent(type, converter);
+		var existing = converters.putIfAbsent(type, new Converter(owner, converter));
 		if (existing != null) {
 			throw new IllegalArgumentException("An argument parser already exists for " + targetType.getTypeName());
 		}
+	}
+
+	void unregister(Object owner) {
+		converters.values().removeIf(converter -> converter.owner() == owner);
 	}
 
 	/// {@return boolean values or enum constant names, or an empty list for other types}

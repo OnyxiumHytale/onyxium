@@ -39,8 +39,8 @@ public final class PermissionsPlugin extends Plugin implements PermissionProvide
 		config.load();
 		grants = Map.copyOf(config.players);
 
-		proxyServer().permissionService().register(this, this);
-		proxyServer().commandDispatcher().registerHandler(this, this);
+		registerPermissionProvider(this);
+		registerCommands(this);
 		logger().info("Grant permissions from the proxy console with perms grant <player> <permission>");
 	}
 

@@ -4,13 +4,12 @@ import org.jetbrains.annotations.Nullable;
 
 import dev.onyxium.proxy.api.plugin.Plugin;
 
-/// A shared permission service used by the proxy to determine whether a player has the
-/// correct permission to execute a command. Only one registration can exist at a time and at
-/// least one is required for Onyxium to work. If no provider is registered then only console commands will work.
-/// Implementing plugins should implement this interface and register it with the proxy by using the register function.
+/// A single provider supplies proxy permissions. Without one, player permission
+/// checks fail and commands without a permission requirement remain available.
+/// Plugins implement [PermissionProvider] and register it here.
 public interface PermissionService extends PermissionProvider {
 
-	/// Registers a provider without a plugin owner. The caller must close the handle.
+	/// Lifecycle callbacks supply the owner automatically. Otherwise close the handle.
 	/// Rejects registration if another provider is already active.
 	Registration register(PermissionProvider provider);
 

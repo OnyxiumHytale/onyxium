@@ -20,7 +20,7 @@ public final class ProxyPermissionService implements PermissionService {
 	/// remove a newer registration.
 	@Override
 	public Registration register(PermissionProvider provider) {
-		return register(null, provider);
+		return register(Plugin.registrationOwner(), provider);
 	}
 
 	/// Plugin-owned providers are also removed by the proxy after disable,

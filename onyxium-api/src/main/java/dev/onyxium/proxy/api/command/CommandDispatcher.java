@@ -2,11 +2,13 @@ package dev.onyxium.proxy.api.command;
 
 import module java.base;
 
+import dev.onyxium.proxy.api.plugin.Plugin;
+
 /// Registers command handlers and dispatches input to them.
 ///
 /// A command is available only when the source matches its declared type and has its required permission.
 /// Handlers can be registered or removed while commands are being dispatched. An in-progress
-/// dispatch may finish using a removed handler. Register argument converters before concurrent use.
+/// dispatch may finish using a removed handler. Register argument converters before their commands.
 public final class CommandDispatcher {
 
 	static final System.Logger LOGGER = System.getLogger(CommandDispatcher.class.getName());
@@ -31,13 +33,14 @@ public final class CommandDispatcher {
 	/// Registers the object's declared [Command] methods, ignoring inherited methods.
 	///
 	/// If any method is invalid or conflicts with an existing command, no commands are added.
-	/// This overload registers without an owner. Use the returned registration to remove the commands.
+	/// Lifecycle callbacks supply the owner automatically. Otherwise use the returned handle
+	/// or pass the owner explicitly.
 	///
 	/// @param handler the object whose command methods will be invoked
 	/// @return the handler's registered commands and their unregistration handle
 	/// @throws IllegalArgumentException if the handler has no commands or any declaration is invalid or conflicts
 	public CommandRegistration registerHandler(Object handler) {
-		return register(null, handler);
+		return register(Plugin.registrationOwner(), handler);
 	}
 
 	/// Registers a handler's commands under an owner so they can be removed together.
@@ -86,6 +89,7 @@ public final class CommandDispatcher {
 	public void unregister(Object owner) {
 		Objects.requireNonNull(owner, "owner");
 		remove(command -> command.owner() == owner);
+		argumentParser.unregister(owner);
 	}
 
 	/// {@return all registered commands, regardless of source type or permission}

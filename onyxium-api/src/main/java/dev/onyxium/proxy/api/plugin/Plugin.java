@@ -1,9 +1,13 @@
 package dev.onyxium.proxy.api.plugin;
 
 import module java.base;
+import org.jetbrains.annotations.ApiStatus;
 import org.slf4j.Logger;
 
 import dev.onyxium.proxy.api.ProxyServer;
+import dev.onyxium.proxy.api.command.CommandRegistration;
+import dev.onyxium.proxy.api.permission.PermissionProvider;
+import dev.onyxium.proxy.api.permission.PermissionService;
 
 /// Base class for code that adds behavior to the proxy. The supplied [ProxyServer]
 /// provides access to commands, events, players, networking, and other plugins.
@@ -14,15 +18,25 @@ import dev.onyxium.proxy.api.ProxyServer;
 /// the callbacks directly does not update the manager's state or check dependencies.
 ///
 /// Callbacks run synchronously on the caller's thread. They may query the plugin
-/// service, but cannot initiate another lifecycle transition. Event listeners registered
-/// during these callbacks belong to this plugin and are removed after disable. For
-/// listeners registered elsewhere, pass this plugin as the first argument to
-/// `registerHandler(this, listener)`. The proxy also removes commands
-/// and permission providers registered with the plugin as owner after [#disable()].
-/// Release other resources and registrations in that callback.
+/// service, but cannot initiate another lifecycle transition. Commands, listeners, argument converters
+/// and permission providers registered during these callbacks belong to this plugin.
+/// Use the registration helpers for explicit ownership outside callbacks.
 public abstract class Plugin {
 
-	ProxyServer proxyServer;
+	/// Binds implicit registrations to the current lifecycle callback only.
+	private static final ScopedValue<Plugin> LIFECYCLE_OWNER = ScopedValue.newInstance();
+
+	@ApiStatus.Internal
+	public static Plugin registrationOwner() {
+		return LIFECYCLE_OWNER.isBound() ? LIFECYCLE_OWNER.get() : null;
+	}
+
+	@ApiStatus.Internal
+	public final void runLifecycle(Runnable callback) {
+		ScopedValue.where(LIFECYCLE_OWNER, this).run(callback);
+	}
+
+	private final ProxyServer proxyServer;
 
 	protected Plugin(ProxyServer proxyServer) {
 		this.proxyServer = Objects.requireNonNull(proxyServer, "proxyServer");
@@ -32,6 +46,26 @@ public abstract class Plugin {
 	/// individual services separately. Its listener has not started during startup callbacks.
 	public final ProxyServer proxyServer() {
 		return proxyServer;
+	}
+
+	/// Registers this plugin's event listeners until disable.
+	protected final void registerListener(Object listener) {
+		proxyServer.eventBus().registerHandler(this, listener);
+	}
+
+	/// Registers annotated commands until disable or explicit unregistration.
+	protected final CommandRegistration registerCommands(Object handler) {
+		return proxyServer.commandDispatcher().registerHandler(this, handler);
+	}
+
+	/// Register before the commands that use this type.
+	protected final <T> void registerArgument(Class<T> type, Function<String, T> converter) {
+		proxyServer.commandDispatcher().argumentParser().register(this, type, converter);
+	}
+
+	/// Installs the proxy's single active provider until disable or explicit removal.
+	protected final PermissionService.Registration registerPermissionProvider(PermissionProvider provider) {
+		return proxyServer.permissionService().register(this, provider);
 	}
 
 	/// The plugin's persistent storage directory, named after its manifest ID under

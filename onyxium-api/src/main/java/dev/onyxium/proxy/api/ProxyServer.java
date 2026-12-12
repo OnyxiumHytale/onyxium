@@ -24,8 +24,8 @@ public interface ProxyServer {
 	/// @return the proxy's event bus
 	EventBus eventBus();
 
-	/// The shared command dispatcher. Plugins should call `registerHandler(this, handler)`
-	/// in their enable callback so the proxy removes their commands after disable.
+	/// The shared command dispatcher. Plugin lifecycle callbacks supply the owner
+	/// automatically. At other times use the plugin registration helpers.
 	/// Direct dispatch runs on the calling thread. The proxy runs incoming player
 	/// commands on virtual threads, in order per player.
 	CommandDispatcher commandDispatcher();

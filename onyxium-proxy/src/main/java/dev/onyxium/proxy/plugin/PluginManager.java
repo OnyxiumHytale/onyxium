@@ -346,12 +346,12 @@ public final class PluginManager implements PluginService, Lifecycle {
 		}
 		try {
 			var events = proxy.eventBus();
-			if (events == null) {
-				callback.run();
-			}
-			else {
-				events.withOwner(registration.plugin, callback);
-			}
+			registration.plugin.runLifecycle(() -> {
+				if (events == null)
+					callback.run();
+				else
+					events.withOwner(registration.plugin, callback);
+			});
 		}
 		finally {
 			thread.setContextClassLoader(previous);
