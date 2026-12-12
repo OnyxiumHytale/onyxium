@@ -24,7 +24,7 @@ Onyxium is a Java 25 proxy for Hytale. Players authenticate once and keep their 
 
 - Use JDK 25 and the checked-in Gradle wrapper. Document Gradle commands first. Keep build, verification and publishing logic in Gradle. [Taskfile.yml](Taskfile.yml) offers optional shortcuts for one local proxy and one Hytale server.
 - Keep changes focused. Prefer simple implementations, avoid speculative abstractions and add synchronization only for a concrete concurrency requirement.
-- Follow the [code style](docs/code-style.md). Use `var` for locals, explicit imports and `///` documentation for behaviour, ownership and constraints. Apply Spotless with `./gradlew spotlessApply` and check with `./gradlew lint`. Avoid middle dots and em dashes as separators.
+- Use `var` for locals, explicit imports and `///` documentation for behaviour, ownership and constraints. Apply Spotless with `./gradlew spotlessApply` and check with `./gradlew lint`. Avoid middle dots and em dashes as separators.
 - Match verification to the change. Use focused checks for the affected behaviour. Add regression tests where they provide real coverage. `./gradlew test` runs the suite and `./gradlew build` builds all modules, checks formatting and runs tests.
 - Preserve unrelated work, including untracked files. Keep work in progress uncommitted until requested. When committing, follow `git log --oneline` and use one concise, lower-case Conventional Commit per logical change.
 - Keep module `bin/` and `build/` outputs, local runtime data, credentials, Hytale binaries and assets out of Git. Preserve existing worlds, mods and configuration under `run/`.
@@ -62,4 +62,4 @@ Onyxium is a Java 25 proxy for Hytale. Players authenticate once and keep their 
 - Only the event bus and API apply `onyxium.publishing`. Both publish binary, sources and Javadoc JARs, a POM and Gradle module metadata.
 - Keep the version in root `gradle.properties`. Versions ending in `-SNAPSHOT` go to `/snapshots`, others to `/releases`. Keep snapshot coordinates stable. The `onyxium.build-info` convention embeds the shared version, commit and dirty flag in `META-INF/<module>/git.properties`. The proxy's `BuildInfo` reads its own copy for `--version`.
 - Verify locally with `./gradlew publishToMavenLocal` and a standalone plugin using `mavenLocal()`. Use `./gradlew publish --dry-run` to check task order. Only run `./gradlew publish` when a remote upload is requested.
-- Keep `reposiliteUsername` and `reposilitePassword` in `~/.gradle/gradle.properties` or supply the matching `ORG_GRADLE_PROJECT_` environment variables. Never print their values. See [publishing](docs/publishing.md) for release and retry commands.
+- Keep `reposiliteUsername` and `reposilitePassword` in `~/.gradle/gradle.properties` or supply the matching `ORG_GRADLE_PROJECT_` environment variables. Never print their values.

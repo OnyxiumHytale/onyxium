@@ -145,6 +145,6 @@ For a larger example, see how the [server directory plugin](onyxium-example-plug
 
 ## Contributing
 
-Use `./gradlew spotlessApply` to apply the [code style](docs/code-style.md), `./gradlew test` to run tests and `./gradlew build` for the full build. Run `./gradlew tasks` to explore the available tasks.
+Use `./gradlew spotlessApply` to format the code, `./gradlew test` to run tests and `./gradlew build` for the full build. Run `./gradlew tasks` to explore the available tasks.
 
 Onyxium is licensed under the [MIT License](LICENSE).
