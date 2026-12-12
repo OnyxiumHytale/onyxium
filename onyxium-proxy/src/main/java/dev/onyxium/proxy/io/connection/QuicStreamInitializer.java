@@ -2,6 +2,7 @@ package dev.onyxium.proxy.io.connection;
 
 import io.netty.channel.ChannelInitializer;
 import io.netty.handler.codec.quic.QuicStreamChannel;
+import io.netty.handler.flow.FlowControlHandler;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 
@@ -22,6 +23,8 @@ public final class QuicStreamInitializer extends ChannelInitializer<QuicStreamCh
 			return;
 		}
 		channel.pipeline().addLast("decoder", new PacketDecoder());
+		// Pause at packet boundaries even when one QUIC read decoded several frames.
+		channel.pipeline().addLast(new FlowControlHandler());
 		channel.pipeline().addLast("encoder", new PacketEncoder());
 		channel.pipeline().addLast(new QuicStreamHandler());
 	}

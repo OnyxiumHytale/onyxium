@@ -19,6 +19,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.Unpooled;
@@ -38,6 +39,7 @@ import io.netty.handler.codec.quic.QuicSslContext;
 import io.netty.handler.codec.quic.QuicSslContextBuilder;
 import io.netty.handler.codec.quic.QuicStreamChannel;
 import io.netty.handler.codec.quic.QuicStreamType;
+import io.netty.handler.flow.FlowControlHandler;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,7 +96,7 @@ public final class BackendConnector implements AutoCloseable {
 
 	private final AssetWorkers workers = new AssetWorkers();
 
-	private record Manifest(UnknownPacket backend, UnknownPacket login) {
+	private record Manifest(UnknownPacket backend, CompletableFuture<UnknownPacket> login) {
 	}
 
 	// Removed backends can release their manifest once the last session leaves.
@@ -335,7 +337,8 @@ public final class BackendConnector implements AutoCloseable {
 			if (current.awaitingAssetRequest && packet instanceof UnknownPacket frame
 					&& frame.id() == CommonAssets.REQUEST) {
 				current.awaitingAssetRequest = false;
-				packet = pluginAssets.serve(frame, client::write);
+				current.prepareRequest(frame);
+				return;
 			}
 			if (packet.id() == SwitchSetup.VIEW_RADIUS && packet instanceof UnknownPacket radius
 					&& radius.payloadSize() == Integer.BYTES)
@@ -371,7 +374,6 @@ public final class BackendConnector implements AutoCloseable {
 				LOGGER.info("{} ready on {}", player, current.server.name());
 			}
 			current.send(packet);
-			client.readEnabled(current.game.isWritable());
 		}
 
 		void bindWorldStream(QuicStreamChannel stream) {
@@ -406,6 +408,8 @@ public final class BackendConnector implements AutoCloseable {
 		private SwitchSetup setup;
 
 		private boolean awaitingAssetRequest;
+
+		private boolean preparingAssets;
 
 		private CustomHud transitionHud;
 
@@ -526,18 +530,64 @@ public final class BackendConnector implements AutoCloseable {
 			transitionHud = null;
 		}
 
-		/// Keep the original manifest for backend comparisons. Cache the augmented
-		/// copy separately so clients joining the same backend share it.
-		UnknownPacket worldSettings(UnknownPacket frame) {
-			var manifest = manifests.get(server);
-			if (manifest == null || !frame.sameContent(manifest.backend()))
-				manifest = new Manifest(frame, null);
+		/// Keep plugin resources out of backend comparisons. Concurrent logins share
+		/// the same computation until the server sends a different manifest.
+		boolean advertiseAssets(UnknownPacket frame) {
+			var login = setup == null && player.clientType() == ClientType.GAME && !pluginAssets.isEmpty();
+			var manifest = manifests.compute(server, (_, cached) -> {
+				if (cached == null || !frame.sameContent(cached.backend()))
+					cached = new Manifest(frame, null);
+				if (login && (cached.login() == null || cached.login().isCompletedExceptionally()))
+					return new Manifest(cached.backend(), workers.submit(() -> pluginAssets.advertise(frame)));
+				return cached;
+			});
 			assets.common.settings(manifest.backend());
-			awaitingAssetRequest = setup == null && player.clientType() == ClientType.GAME && !pluginAssets.isEmpty();
-			if (awaitingAssetRequest && manifest.login() == null)
-				manifest = new Manifest(manifest.backend(), pluginAssets.advertise(frame));
-			manifests.put(server, manifest);
-			return awaitingAssetRequest ? manifest.login() : frame;
+			if (login) {
+				awaitingAssetRequest = true;
+				prepareAssets(manifest.login(), client::write);
+			}
+			return login;
+		}
+
+		void prepareRequest(UnknownPacket request) {
+			prepareAssets(workers.submit(() -> pluginAssets.prepare(request)), response -> {
+				response.local().forEach(client::write);
+				send(response.upstream());
+			});
+		}
+
+		/// Hold both game streams until the replacement packet is queued. A late
+		/// result belongs only to this session, even if the player has moved on.
+		<T> void prepareAssets(CompletableFuture<T> work, Consumer<T> deliver) {
+			preparingAssets = true;
+			updateReads();
+			work.whenCompleteAsync((value, failure) -> {
+				if (closed || !client.active() || route.current != this)
+					return;
+				if (failure == null) {
+					try {
+						deliver.accept(value);
+						preparingAssets = false;
+						updateReads();
+						return;
+					}
+					catch (RuntimeException exception) {
+						failure = exception;
+					}
+				}
+				LOGGER.debug("Could not prepare login assets for {}", server.name(), failure);
+				fail("Could not prepare login assets.");
+			}, client.eventLoop());
+		}
+
+		void updateReads() {
+			if (closed || !ready)
+				return;
+			game.config().setAutoRead(!preparingAssets && client.gameStreamWritable());
+			// Enabling reads can synchronously deliver buffered frames and close this
+			// session.
+			if (!closed)
+				client.readEnabled(!preparingAssets && game.isWritable());
 		}
 
 		void openTransport() {
@@ -581,7 +631,8 @@ public final class BackendConnector implements AutoCloseable {
 						@Override
 						protected void initChannel(QuicStreamChannel stream) {
 							var decoder = new PacketDecoder();
-							stream.pipeline().addLast(decoder, new PacketEncoder(), new BackendPackets());
+							stream.pipeline()
+								.addLast(decoder, new FlowControlHandler(), new PacketEncoder(), new BackendPackets());
 						}
 					}).addListener(created -> {
 						if (!created.isSuccess()) {
@@ -655,12 +706,8 @@ public final class BackendConnector implements AutoCloseable {
 			ready = true;
 			route.candidates.clear();
 			player.currentBackend(server);
-			client.onWritabilityChanged(() -> {
-				if (!closed)
-					game.config().setAutoRead(client.gameStreamWritable());
-			});
-			client.readEnabled(game.isWritable());
-			game.config().setAutoRead(client.gameStreamWritable());
+			client.onWritabilityChanged(this::updateReads);
+			updateReads();
 			if (route.pendingUpdates == null)
 				releaseServerStreams();
 			pendingClientStreams.forEach(stream -> bridge(stream, backend));
@@ -862,8 +909,9 @@ public final class BackendConnector implements AutoCloseable {
 						if (transitionHud != null)
 							return;
 					}
-					if (packet instanceof UnknownPacket frame && frame.id() == CommonAssets.WORLD_SETTINGS)
-						packet = worldSettings(frame);
+					if (packet instanceof UnknownPacket frame && frame.id() == CommonAssets.WORLD_SETTINGS
+							&& advertiseAssets(frame))
+						return;
 					assets.record(packet, setup != null);
 				}
 				if (setup != null) {
@@ -894,7 +942,6 @@ public final class BackendConnector implements AutoCloseable {
 							@Override
 							protected void handle(Packet packet) {
 								send(packet);
-								client.readEnabled(game.isWritable());
 							}
 						});
 					}
@@ -911,13 +958,11 @@ public final class BackendConnector implements AutoCloseable {
 				if (terrainTimeout != null && terrainPing == null && packet instanceof Ping ping)
 					terrainPing = ping;
 				client.write(packet);
-				context.channel().config().setAutoRead(client.gameStreamWritable());
 			}
 
 			@Override
 			public void channelWritabilityChanged(ChannelHandlerContext context) {
-				if (!closed && ready)
-					client.readEnabled(context.channel().isWritable());
+				updateReads();
 				context.fireChannelWritabilityChanged();
 			}
 

@@ -10,7 +10,6 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
@@ -73,13 +72,17 @@ final class PluginAssets {
 		return CommonAssets.files(CommonAssets.WORLD_SETTINGS, files);
 	}
 
-	/// Satisfy local cache misses before forwarding the backend's share of the
-	/// request. A null request asks for every file, an empty array asks for none.
-	UnknownPacket serve(UnknownPacket request, Consumer<UnknownPacket> send) {
+	/// The worker only selects prebuilt packets. The connection owns their delivery.
+	record Response(List<UnknownPacket> local, UnknownPacket upstream) {
+	}
+
+	/// A null request asks for every file, an empty array asks for none.
+	Response prepare(UnknownPacket request) {
+		var local = new ArrayList<UnknownPacket>();
 		var data = BackendAssets.decompress(request);
 		if (data.length == 1 && data[0] == 0) {
-			resources.values().forEach(frames -> frames.forEach(send));
-			return request;
+			resources.values().forEach(local::addAll);
+			return new Response(local, request);
 		}
 		var buf = Unpooled.wrappedBuffer(data);
 		try {
@@ -88,15 +91,15 @@ final class PluginAssets {
 			for (var asset : requested) {
 				var frames = resources.get(asset);
 				if (frames != null && sent.add(asset))
-					frames.forEach(send);
+					local.addAll(frames);
 			}
 			if (sent.isEmpty())
-				return request;
+				return new Response(local, request);
 			requested.removeIf(sent::contains);
 			// The backend only triggers a rebuild when it sends files of its own.
 			if (requested.isEmpty())
-				send.accept(SwitchSetup.frame(CommonAssets.REBUILD));
-			return CommonAssets.files(CommonAssets.REQUEST, requested);
+				local.add(SwitchSetup.frame(CommonAssets.REBUILD));
+			return new Response(local, CommonAssets.files(CommonAssets.REQUEST, requested));
 		}
 		finally {
 			buf.release();
