@@ -34,8 +34,8 @@ public abstract class Plugin {
 	}
 
 	@ApiStatus.Internal
-	public final void runLifecycle(Runnable callback) {
-		ScopedValue.where(LIFECYCLE_OWNER, this).run(callback);
+	public static void runLifecycle(Plugin owner, Runnable callback) {
+		ScopedValue.where(LIFECYCLE_OWNER, owner).run(callback);
 	}
 
 	private final ProxyServer proxyServer;

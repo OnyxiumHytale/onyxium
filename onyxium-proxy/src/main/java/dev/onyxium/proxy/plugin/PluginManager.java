@@ -384,7 +384,7 @@ public final class PluginManager implements PluginService, Lifecycle {
 		}
 		try {
 			var events = proxy.eventBus();
-			registration.plugin.runLifecycle(() -> {
+			Plugin.runLifecycle(registration.plugin, () -> {
 				if (events == null)
 					callback.run();
 				else
