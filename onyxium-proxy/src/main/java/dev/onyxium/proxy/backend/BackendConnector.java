@@ -108,7 +108,8 @@ public final class BackendConnector {
 
 		Packet viewRadius;
 
-		boolean awaitingChunks;
+		// Even a switch with no asset changes has to wait for the fade.
+		List<UnknownPacket> pendingUpdates;
 
 		Route(ProxyPlayer player, HytaleProtocolConnection client, CommandDispatcher commands) {
 			this.player = player;
@@ -151,12 +152,16 @@ public final class BackendConnector {
 			if (packet.id() == SwitchSetup.VIEW_RADIUS && packet instanceof UnknownPacket radius
 					&& radius.payloadSize() == Integer.BYTES)
 				viewRadius = packet;
-			// Input already in flight belongs to the previous world. ClientReady
-			// marks the boundary on the ordered client game stream.
-			if (awaitingChunks) {
+			// The client acknowledges JoinWorld after fading out. Both ClearChunks
+			// and live block updates can discard the terrain, so defer them together.
+			if (pendingUpdates != null) {
 				if (!(packet instanceof ClientReady ready) || !ready.chunks())
 					return;
-				awaitingChunks = false;
+				if (worlds != null)
+					worlds.reset();
+				pendingUpdates.forEach(client::write);
+				pendingUpdates = null;
+				current.releaseServerStreams();
 			}
 			if (!current.playing && packet instanceof ClientReady ready && ready.gameplay()) {
 				current.playing = true;
@@ -176,13 +181,10 @@ public final class BackendConnector {
 		/// No client state is changed until the destination sends JoinWorld.
 		void handoff(Packet join, List<UnknownPacket> updates) {
 			var previous = current;
-			awaitingChunks = true;
+			pendingUpdates = updates;
 			current = pending;
 			pending = null;
-			if (worlds != null)
-				worlds.reset();
 			previous.close();
-			updates.forEach(client::write);
 			// A world change keeps the client's interaction hints. The new backend
 			// sends its own HUD visibility when it adds the player to the world.
 			client.write(join);
@@ -370,9 +372,9 @@ public final class BackendConnector {
 			client.onWritabilityChanged(() -> game.config().setAutoRead(client.gameStreamWritable()));
 			client.readEnabled(game.isWritable());
 			game.config().setAutoRead(client.gameStreamWritable());
-			pendingServerStreams.forEach(this::forwardStream);
+			if (route.pendingUpdates == null)
+				releaseServerStreams();
 			pendingClientStreams.forEach(stream -> bridge(stream, backend));
-			pendingServerStreams.clear();
 			pendingClientStreams.clear();
 			LOGGER.info("Connected {} to backend {}", player, server);
 		}
@@ -395,12 +397,19 @@ public final class BackendConnector {
 			if (closed || pendingServerStreams.size() >= 8) {
 				stream.close();
 			}
-			else if (ready) {
+			else if (ready && route.pendingUpdates == null) {
 				forwardStream(stream);
 			}
 			else {
 				pendingServerStreams.add(stream);
 			}
+		}
+
+		/// The chunk and map streams are independent of JoinWorld's game stream.
+		/// Keep them paused until their clear packets have been queued.
+		void releaseServerStreams() {
+			pendingServerStreams.forEach(this::forwardStream);
+			pendingServerStreams.clear();
 		}
 
 		void forwardStream(QuicStreamChannel stream) {
