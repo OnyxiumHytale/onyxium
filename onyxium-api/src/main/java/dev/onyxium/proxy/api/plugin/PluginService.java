@@ -14,7 +14,8 @@ import dev.onyxium.proxy.api.scheduler.TaskScheduler;
 /// loaded until shutdown, which removes them from loaded-plugin queries. Storage paths
 /// and loggers remain available for registered instances after shutdown.
 ///
-/// Management calls run on the caller's thread. Concurrent transitions wait their turn.
+/// Management calls run on the caller's thread. Concurrent transitions wait
+/// their turn. A lifecycle callback must never wait for another transition.
 /// Enable and disable are available only after plugin startup finishes and before
 /// shutdown begins. Queries are also available during lifecycle callbacks, but those
 /// callbacks cannot request further lifecycle transitions.

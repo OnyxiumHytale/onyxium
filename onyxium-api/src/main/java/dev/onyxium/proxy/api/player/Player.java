@@ -12,6 +12,11 @@ import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.ui.CustomHud;
 
 /// An authenticated player's identity and connection to the proxy.
+///
+/// You can use this handle from any thread. Messages, HUD changes, disconnects
+/// and switch requests are queued on the connection's event loop. Returning
+/// from a call does not mean the client has received it. For a switch, use
+/// the completion result to decide when to send further updates.
 public interface Player extends CommandSource {
 
 	/// The account UUID verified during authentication.
@@ -43,7 +48,9 @@ public interface Player extends CommandSource {
 	}
 
 	/// Requests the same silent switch with callbacks for caller-controlled feedback.
-	/// Callbacks run in order on virtual threads without blocking the connection.
+	/// Callbacks run on virtual threads. Completion waits for the progress callback
+	/// to return, so never wait for the switch inside that callback. Event listeners
+	/// can still be processing the previous or new backend when completion runs.
 	///
 	/// @param name the configured backend name
 	/// @param onConnecting runs only after approval, when the connection starts.

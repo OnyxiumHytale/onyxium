@@ -7,6 +7,10 @@ import dev.onyxium.proxy.api.plugin.Plugin;
 /// Shares service implementations between plugins on this proxy. The provider
 /// and consumer must use the same class object. Declare a plugin dependency
 /// to load its API from the provider's JAR instead of bundling a second copy.
+///
+/// The registry supports concurrent lookups. Consumers call the returned
+/// implementation directly, so providers must handle concurrent calls.
+/// Closing a registration leaves existing references in consumers' hands.
 public interface ServiceRegistry {
 
 	/// Publishes a service until the handle closes or its owner is disabled.

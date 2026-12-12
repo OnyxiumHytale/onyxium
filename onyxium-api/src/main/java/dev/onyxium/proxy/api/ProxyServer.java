@@ -12,17 +12,29 @@ import dev.onyxium.proxy.api.player.Player;
 import dev.onyxium.proxy.api.plugin.PluginService;
 import dev.onyxium.proxy.api.service.ServiceRegistry;
 
+/// Access to the proxy and its shared services.
+///
+/// ## Threading
+///
+/// Each connection has a network event loop. Plugin callbacks can run concurrently,
+/// even for the same player. Protect mutable state shared by multiple callbacks.
+///
+/// * Incoming chat and commands run in order on virtual threads per player.
+///   A slow command delays that player's next command while gameplay continues.
+/// * Login and backend access checks run on virtual threads. The connection
+///   waits for the decision. Apply cancellations and changes before returning.
+/// * Join, backend connection, kick and disconnect notifications run in session
+///   order on a separate chain. A command or access check can overlap them.
+///   Use the backend on the event when recording where a player has been.
+/// * Calling the event bus or command dispatcher directly runs handlers on your
+///   thread. Tasks submitted to a plugin scheduler run independently.
 public interface ProxyServer {
 
-	/// Returns the proxy's network manager.
-	///
-	/// @return the network manager
+	/// The network listener and its current status.
 	NetworkManager networkManager();
 
-	/// Login events run on virtual threads. Each login waits for its listeners,
-	/// while other connections can run listeners concurrently.
-	///
-	/// @return the proxy's event bus
+	/// Each dispatch uses a snapshot of the listeners for that event type.
+	/// Removing a listener does not interrupt a dispatch already in progress.
 	EventBus eventBus();
 
 	/// The shared command dispatcher. Plugin lifecycle callbacks supply the owner
@@ -45,8 +57,8 @@ public interface ProxyServer {
 	PermissionService permissionService();
 
 	/// Stops the proxy and waits for network, authentication, and plugin cleanup.
-	/// Concurrent callers wait for that cleanup to finish; repeated calls do not run it again.
-	/// Call from outside a network event loop, such as the console or a shutdown hook.
+	/// Concurrent callers wait for the same cleanup to finish.
+	/// Call from outside network event loops and plugin lifecycle callbacks.
 	void shutdown();
 
 	/// Read-only snapshot of configured and runtime destinations, in registration order.

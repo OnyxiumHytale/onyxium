@@ -20,10 +20,11 @@ import dev.onyxium.proxy.api.service.ServiceRegistry;
 /// without loading it again. Use [PluginService] to request these transitions; calling
 /// the callbacks directly does not update the manager's state or check dependencies.
 ///
-/// Callbacks run synchronously on the caller's thread. They may query the plugin
-/// service, but cannot initiate another lifecycle transition. Commands, listeners, argument converters
-/// and permission providers registered during these callbacks belong to this plugin.
-/// Use the registration helpers for explicit ownership outside callbacks.
+/// Lifecycle callbacks run on the caller's thread. Registrations made during
+/// load and enable belong to this activation. Use the registration helpers
+/// outside those callbacks to associate resources with the plugin.
+///
+/// See [ProxyServer] for the ordering of commands, events and scheduled tasks.
 public abstract class Plugin implements RegistrationScope.Owner {
 
 	private volatile RegistrationScope scope;
@@ -135,10 +136,13 @@ public abstract class Plugin implements RegistrationScope.Owner {
 	/// be released by [#disable()]. An activation failure also invokes that cleanup callback.
 	public void enable() { }
 
-	/// Release resources such as tasks, connections and files. After this callback, the
-	/// proxy removes commands and permission providers registered with this plugin as owner,
-	/// even if the callback throws. Commands registered with `registerHandler(this, handler)`
-	/// need no manual cleanup. Register them in [#enable()] so they return on re-enable.
+	/// Release resources such as files and connections. Before calling this method
+	/// the proxy closes registration and cancels scheduled tasks. Running callbacks
+	/// can still finish. Avoid closing resources while a callback is using them.
+	///
+	/// After this method returns or throws, the proxy removes owned registrations.
+	/// Register them in [#enable()] so they return on re-enable. An old listener,
+	/// command or scheduled task cannot register into the next activation.
 	///
 	/// This callback also runs after a partially completed load or enable, so tolerate
 	/// resources that were never created. The manager clears the enabled flag before
@@ -146,7 +150,7 @@ public abstract class Plugin implements RegistrationScope.Owner {
 	///
 	/// During proxy shutdown the listener stops first, then dependents are disabled
 	/// before their dependencies. Each activation receives one cleanup attempt, even
-	/// if cleanup throws; repeated shutdown does not retry callbacks.
+	/// if cleanup throws.
 	public void disable() { }
 
 }
