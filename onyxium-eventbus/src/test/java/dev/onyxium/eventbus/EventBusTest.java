@@ -7,17 +7,45 @@ import org.junit.Test;
 public class EventBusTest {
 
 	@Test
-	public void testEventBus() {
-		var eventBus = new EventBus();
-		eventBus.registerHandler(new SampleHandler());
-		eventBus.postEvent(new SampleEvent("Hello World!"));
+	public void lowerPriorityListenerSeesCancellation() {
+		var bus = new EventBus();
+		var listener = new Listener();
+		bus.registerHandler(listener);
+		bus.postEvent(new Request());
 
-		eventBus.registerHandler(new SampleCancellableHandler());
+		assertTrue(listener.sawCancellation);
+	}
 
-		var sampleEvent = new SampleCancellableEvent(5);
-		eventBus.postEvent(sampleEvent);
+	static class Listener {
 
-		assertTrue(sampleEvent.isCancelled());
+		boolean sawCancellation;
+
+		@Subscribe(5)
+		void cancel(Request request) {
+			request.cancel();
+		}
+
+		@Subscribe
+		void observe(Request request) {
+			sawCancellation = request.isCancelled();
+		}
+
+	}
+
+	static class Request implements CancellableEvent {
+
+		boolean cancelled;
+
+		@Override
+		public boolean isCancelled() {
+			return cancelled;
+		}
+
+		@Override
+		public void setCancelled(boolean cancelled) {
+			this.cancelled = cancelled;
+		}
+
 	}
 
 }

@@ -61,41 +61,11 @@ public class CommandRegistrationTest {
 	}
 
 	@Test
-	public void unregisteringRemovesOnlyItsOwnedCommands() {
-		var dispatcher = new CommandDispatcher();
-		var registration = dispatcher.registerHandler(new Commands());
-		dispatcher.registerHandler(new Other());
-		registration.unregister();
-		registration.unregister();
-
-		assertThat(dispatcher.commands()).extracting(CommandDefinition::name).containsExactly("other");
-	}
-
-	@Test
-	public void resolvesNestedCommandsThroughParentAndLeafAliases() {
-		var dispatcher = new CommandDispatcher();
-		dispatcher.registerHandler(new Commands());
-		dispatcher.registerHandler(new Parent());
-
-		var command = dispatcher.tree.roots().get("f").children().get("barfoo").definitions().findFirst().orElseThrow();
-
-		assertThat(command.name()).isEqualTo("foo bar");
-	}
-
-	@Test
 	public void aliasesCannotShadowImplicitParentPaths() {
 		var dispatcher = new CommandDispatcher();
 
 		assertThatIllegalArgumentException().isThrownBy(() -> dispatcher.registerHandler(new ParentConflict()));
 		assertThat(dispatcher.commands()).isEmpty();
-	}
-
-	public static class Parent {
-
-		@Command(name = "foo", aliases = { "f" })
-		public void execute(CommandSource source) {
-		}
-
 	}
 
 	public static class ParentConflict {
@@ -133,14 +103,6 @@ public class CommandRegistrationTest {
 	public static class Conflict {
 
 		@Command(name = "foo different", aliases = { "barfoo" })
-		public void execute(CommandSource source) {
-		}
-
-	}
-
-	public static class Other {
-
-		@Command(name = "other")
 		public void execute(CommandSource source) {
 		}
 

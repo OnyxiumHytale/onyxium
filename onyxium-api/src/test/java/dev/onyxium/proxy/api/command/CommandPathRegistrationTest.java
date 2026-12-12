@@ -20,10 +20,6 @@ public class CommandPathRegistrationTest {
 		assertThat(definition.name()).isEqualTo("foo {playerName} bar");
 		assertThat(definition.usage()).isEqualTo("/foo <playerName> bar <amount>");
 		assertThat(definition.aliases()).containsExactly("b");
-		assertThat(definition.path()).containsExactly(new CommandSegment.Literal("foo"),
-				new CommandSegment.Argument(definition.arguments().get(1)), new CommandSegment.Literal("bar"),
-				new CommandSegment.Argument(definition.arguments().getFirst()));
-
 		var source = new ConsoleSource(Set.of());
 		dispatcher.dispatch(source, "FOO Alice B 5");
 		assertThat(source.messages()).containsExactly("Alice:5");

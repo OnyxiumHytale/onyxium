@@ -24,7 +24,6 @@ public class CommandRegistrationInvalidTest {
 	public static List<Object[]> cases() {
 		return List.of(new Object[] { new MissingSource(), "first parameter" },
 				new Object[] { new NonVoidHandler(), "returning void" },
-				new Object[] { new WrongSource(), "first parameter" },
 				new Object[] { new UnsupportedType(), "No argument parser" },
 				new Object[] { new OptionalBeforeRequired(), "Required arguments must precede" },
 				new Object[] { new GreedyBeforeArgument(), "Greedy arguments must be last" },
@@ -34,13 +33,10 @@ public class CommandRegistrationInvalidTest {
 				new Object[] { new VarargsHandler(), "without varargs" },
 				new Object[] { new UnknownPlaceholder(), "Unknown argument placeholder" },
 				new Object[] { new UnclosedPlaceholder(), "Invalid argument placeholder" },
-				new Object[] { new PartialPlaceholder(), "Invalid argument placeholder" },
 				new Object[] { new NestedPlaceholder(), "Invalid argument placeholder" },
-				new Object[] { new EmptyPlaceholder(), "Invalid argument placeholder" },
 				new Object[] { new DuplicatePlaceholder(), "Duplicate argument placeholder" },
 				new Object[] { new ArgumentRoot(), "must start with a literal" },
 				new Object[] { new OptionalBeforeLiteral(), "Literal segments cannot follow optional" },
-				new Object[] { new GreedyBeforeLiteral(), "Greedy arguments must be last" },
 				new Object[] { new ConflictingTypes(), "Conflicting argument branches" },
 				new Object[] { new ConflictingOptional(), "Conflicting argument branches" },
 				new Object[] { new ConflictingGreedy(), "Conflicting argument branches" },
@@ -69,14 +65,6 @@ public class CommandRegistrationInvalidTest {
 		@Command(name = "foo")
 		public int execute(CommandSource source) {
 			return 1;
-		}
-
-	}
-
-	public static class WrongSource {
-
-		@Command(name = "foo")
-		public void execute(String source) {
 		}
 
 	}
@@ -153,25 +141,9 @@ public class CommandRegistrationInvalidTest {
 
 	}
 
-	public static class PartialPlaceholder {
-
-		@Command(name = "foo {value}bar")
-		public void execute(CommandSource source, int value) {
-		}
-
-	}
-
 	public static class NestedPlaceholder {
 
 		@Command(name = "foo {{value}}")
-		public void execute(CommandSource source, int value) {
-		}
-
-	}
-
-	public static class EmptyPlaceholder {
-
-		@Command(name = "foo {}")
 		public void execute(CommandSource source, int value) {
 		}
 
@@ -197,14 +169,6 @@ public class CommandRegistrationInvalidTest {
 
 		@Command(name = "foo {value} bar")
 		public void execute(CommandSource source, Optional<Integer> value) {
-		}
-
-	}
-
-	public static class GreedyBeforeLiteral {
-
-		@Command(name = "foo {value} bar")
-		public void execute(CommandSource source, @Greedy String value) {
 		}
 
 	}

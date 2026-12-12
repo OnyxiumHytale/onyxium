@@ -11,6 +11,27 @@ import org.junit.Test;
 public class ArgumentParserTest {
 
 	@Test
+	public void parsesCaseInsensitiveValuesAndSingleCharacters() {
+		var parser = new ArgumentParser();
+
+		assertThat(parser.parse("TRUE", boolean.class)).isTrue();
+		assertThat(parser.parse("creative", Mode.class)).isEqualTo(Mode.CREATIVE);
+		assertThat(parser.parse("é", char.class)).isEqualTo('é');
+	}
+
+	@Test
+	public void rejectsInvalidValuesInsteadOfCoercingThem() {
+		var parser = new ArgumentParser();
+
+		assertThatIllegalArgumentException().isThrownBy(() -> parser.parse("maybe", boolean.class));
+		assertThatIllegalArgumentException().isThrownBy(() -> parser.parse("NaN", float.class));
+		assertThatIllegalArgumentException().isThrownBy(() -> parser.parse("Infinity", double.class));
+		assertThatIllegalArgumentException().isThrownBy(() -> parser.parse("ab", char.class));
+		assertThatIllegalArgumentException().isThrownBy(() -> parser.parse("unknown", Mode.class));
+		assertThatIllegalArgumentException().isThrownBy(() -> parser.parse("lobby", Backend.class));
+	}
+
+	@Test
 	public void customConverterCannotBeReplacedAfterRegistration() {
 		var parser = new ArgumentParser();
 		parser.register(Backend.class, Backend::new);
@@ -35,7 +56,10 @@ public class ArgumentParserTest {
 		var parser = new ArgumentParser();
 		var created = new AtomicInteger();
 		var failure = new IllegalArgumentException("Invalid amount");
-		Supplier<IllegalArgumentException> supplier = () -> supplied(created, failure);
+		Supplier<IllegalArgumentException> supplier = () -> {
+			created.incrementAndGet();
+			return failure;
+		};
 
 		assertThat(parser.parse("42", Integer.class, supplier)).isEqualTo(42);
 		assertThat(created.get()).isEqualTo(0);
@@ -47,20 +71,19 @@ public class ArgumentParserTest {
 	public void unexpectedConverterFailureIsPreserved() {
 		var parser = new ArgumentParser();
 		var failure = new IllegalStateException("Lookup failed");
-		parser.register(Backend.class, _ -> broken(failure));
+		parser.register(Backend.class, _ -> {
+			throw failure;
+		});
 
 		assertThatThrownBy(
 				() -> parser.parse("lobby", Backend.class, () -> new IllegalArgumentException("Invalid backend")))
 			.isSameAs(failure);
 	}
 
-	static IllegalArgumentException supplied(AtomicInteger created, IllegalArgumentException failure) {
-		created.incrementAndGet();
-		return failure;
-	}
+	enum Mode {
 
-	static Backend broken(IllegalStateException failure) {
-		throw failure;
+		GAME, CREATIVE
+
 	}
 
 	record Backend(String name) {

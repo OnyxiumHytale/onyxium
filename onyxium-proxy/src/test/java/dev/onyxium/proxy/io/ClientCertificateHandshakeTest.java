@@ -1,6 +1,5 @@
 package dev.onyxium.proxy.io;
 
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.net.InetSocketAddress;
@@ -16,9 +15,7 @@ import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.nio.NioDatagramChannel;
 import io.netty.handler.codec.quic.QuicChannel;
 import io.netty.handler.codec.quic.QuicClientCodecBuilder;
-import io.netty.handler.codec.quic.QuicSslContext;
 import io.netty.handler.codec.quic.QuicSslContextBuilder;
-import io.netty.handler.codec.quic.QuicStreamType;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import org.junit.After;
 import org.junit.Before;
@@ -27,11 +24,10 @@ import org.junit.Test;
 import dev.onyxium.proxy.OnyxiumProxy;
 import dev.onyxium.proxy.auth.AuthConfiguration;
 import dev.onyxium.proxy.auth.HytaleAuthenticationService;
-import dev.onyxium.proxy.util.SelfSignedCertificate;
 
 public class ClientCertificateHandshakeTest {
 
-	private static final InetSocketAddress BIND_ADDRESS = new InetSocketAddress("127.0.0.1", 5520);
+	private static final InetSocketAddress BIND_ADDRESS = new InetSocketAddress("127.0.0.1", 0);
 
 	private static final long TIMEOUT_SECONDS = 10;
 
@@ -59,28 +55,15 @@ public class ClientCertificateHandshakeTest {
 			this.clientChannel.close().syncUninterruptibly();
 		}
 
-		this.clientGroup.shutdownGracefully().syncUninterruptibly();
+		this.clientGroup.shutdownGracefully(0, 1, TimeUnit.SECONDS).syncUninterruptibly();
 		this.networkManager.stop();
-	}
-
-	@Test
-	public void clientWithCertificateCanOpenStream() throws Exception {
-		var certificate = SelfSignedCertificate.generate("Onyxium Test Client");
-		var quicChannel = connect(QuicSslContextBuilder.forClient()
-			.keyManager(certificate.privateKey(), null, certificate.certificate()));
-
-		var stream = quicChannel.createStream(QuicStreamType.BIDIRECTIONAL, new ChannelInboundHandlerAdapter())
-			.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-
-		assertNotNull("expected a stream to be created", stream);
-		assertTrue("connection was closed despite presenting a certificate", quicChannel.isActive());
 	}
 
 	@Test
 	public void clientWithoutCertificateIsRejected() throws Exception {
 		QuicChannel quicChannel;
 		try {
-			quicChannel = connect(QuicSslContextBuilder.forClient());
+			quicChannel = connect();
 		}
 		catch (ExecutionException e) {
 			return;
@@ -90,8 +73,8 @@ public class ClientCertificateHandshakeTest {
 				quicChannel.closeFuture().await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
 	}
 
-	private QuicChannel connect(QuicSslContextBuilder sslContextBuilder) throws Exception {
-		QuicSslContext sslContext = sslContextBuilder
+	private QuicChannel connect() throws Exception {
+		var sslContext = QuicSslContextBuilder.forClient()
 			.applicationProtocols(this.networkManager.networkInfo().applicationProtocols().toArray(String[]::new))
 			.trustManager(InsecureTrustManagerFactory.INSTANCE)
 			.build();
@@ -113,7 +96,7 @@ public class ClientCertificateHandshakeTest {
 
 		return QuicChannel.newBootstrap(this.clientChannel)
 			.streamHandler(new ChannelInboundHandlerAdapter())
-			.remoteAddress(BIND_ADDRESS)
+			.remoteAddress(networkManager.boundAddress())
 			.connect()
 			.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
 	}

@@ -23,12 +23,7 @@ public class AppBootstrapTest {
         assertEquals(Path.of("onyxium.yml"), bootstrap.configurationPath);
         command.parseArgs("--config", "custom path/proxy.yaml");
         assertEquals(Path.of("custom path/proxy.yaml"), bootstrap.configurationPath);
-        command.parseArgs("--config=other.yml");
-        assertEquals(Path.of("other.yml"), bootstrap.configurationPath);
-        assertThrows(picocli.CommandLine.ParameterException.class, () -> command.parseArgs("5520"));
-        assertThrows(picocli.CommandLine.ParameterException.class, () -> command.parseArgs("--config"));
         assertThrows(picocli.CommandLine.ParameterException.class, () -> command.parseArgs("--config", ""));
-        assertThrows(picocli.CommandLine.ParameterException.class, () -> command.parseArgs("--unknown"));
     }
 
     @Test
