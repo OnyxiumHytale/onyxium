@@ -31,6 +31,8 @@ public final class ProxyPlayer implements Player {
 
 	private volatile BackendServer currentBackend;
 
+	private String initialBackend;
+
 	private BackendServer lastPlayed;
 
 	private final Set<ProxyPlayer> editors = new HashSet<>();
@@ -83,6 +85,14 @@ public final class ProxyPlayer implements Player {
 	@Override
 	public Optional<BackendServer> currentBackend() {
 		return active() ? Optional.ofNullable(currentBackend) : Optional.empty();
+	}
+
+	public void initialBackend(@Nullable String name) {
+		initialBackend = name;
+	}
+
+	public @Nullable String initialBackend() {
+		return initialBackend;
 	}
 
 	/// Editors belong to the backend where they opened. Never send edits to a new world.

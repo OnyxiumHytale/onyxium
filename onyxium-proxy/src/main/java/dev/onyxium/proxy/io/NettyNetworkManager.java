@@ -2,6 +2,8 @@ package dev.onyxium.proxy.io;
 
 import java.net.InetSocketAddress;
 import java.security.GeneralSecurityException;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -63,9 +65,9 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	private final AuthConfiguration authenticationConfiguration;
 
-	private final Map<String, BackendServer> backends;
+	private volatile Map<String, BackendServer> backends;
 
-	private final List<BackendServer> initialBackends;
+	private final List<String> initialBackends;
 
 	private final ForwardingToken tokens;
 
@@ -90,7 +92,7 @@ public final class NettyNetworkManager implements NetworkManager {
 		this.authenticationConfiguration = Objects.requireNonNull(authenticationConfiguration,
 				"authenticationConfiguration");
 		backends = configuration.backendServers();
-		initialBackends = configuration.initialServers.stream().map(backends::get).toList();
+		initialBackends = List.copyOf(configuration.initialServers);
 		tokens = new ForwardingToken(configuration.forwarding.secret);
 		password = configuration.password();
 		providedAuthentication = null;
@@ -111,6 +113,24 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	public Map<String, BackendServer> backends() {
 		return backends;
+	}
+
+	/// Publish immutable snapshots so login and switch lookups never block on registry
+	/// writes.
+	public synchronized boolean registerBackend(BackendServer backend) {
+		var updated = new LinkedHashMap<>(backends);
+		if (updated.putIfAbsent(backend.name(), backend) != null)
+			return false;
+		backends = Collections.unmodifiableMap(updated);
+		return true;
+	}
+
+	public synchronized boolean unregisterBackend(BackendServer backend) {
+		var updated = new LinkedHashMap<>(backends);
+		if (!updated.remove(backend.name(), backend))
+			return false;
+		backends = Collections.unmodifiableMap(updated);
+		return true;
 	}
 
 	public PlayerRegistry players() {
@@ -214,10 +234,10 @@ public final class NettyNetworkManager implements NetworkManager {
 			.initialMaxStreamDataUnidirectional(QuicTransportParameters.STREAM_BUFFER_SIZE)
 			.initialMaxStreamsBidirectional(QuicTransportParameters.MAX_CONCURRENT_BIDIRECTIONAL_STREAMS)
 			.initialMaxStreamsUnidirectional(QuicTransportParameters.MAX_CONCURRENT_UNIDIRECTIONAL_STREAMS)
-			.handler(new QuicConnectionInitializer(new LoginContext(proxy, authentication, players,
-					ProtocolVersion.CURRENT, password,
-					onAuthenticated == null ? player -> backendConnector.connect(player, proxy.commandDispatcher())
-							: onAuthenticated),
+			.handler(new QuicConnectionInitializer(
+					new LoginContext(proxy, authentication, players, ProtocolVersion.CURRENT, password,
+							onAuthenticated == null ? player -> backendConnector.connect(player, proxy)
+									: onAuthenticated),
 					connections))
 			.streamHandler(new QuicStreamInitializer())
 			.build();

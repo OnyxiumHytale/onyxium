@@ -4,12 +4,14 @@ import java.net.InetSocketAddress;
 import java.security.GeneralSecurityException;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
@@ -36,9 +38,9 @@ import org.slf4j.LoggerFactory;
 
 import dev.onyxium.forwarding.ForwardedIdentity;
 import dev.onyxium.forwarding.ForwardingToken;
+import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.backend.BackendSwitchResult;
-import dev.onyxium.proxy.api.command.CommandDispatcher;
 import dev.onyxium.proxy.api.event.BackendPreConnectEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.io.QuicTransportParameters;
@@ -68,10 +70,10 @@ public final class BackendConnector {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(BackendConnector.class);
 
-	private final List<BackendServer> servers;
+	private final List<String> initialServers;
 
-	// Share the multi-megabyte manifest across players on the same backend.
-	private final Map<BackendServer, UnknownPacket> manifests = new ConcurrentHashMap<>();
+	// Removed backends can release their manifest once the last session leaves.
+	private final Map<BackendServer, UnknownPacket> manifests = Collections.synchronizedMap(new WeakHashMap<>());
 
 	private final ForwardingToken tokens;
 
@@ -79,11 +81,11 @@ public final class BackendConnector {
 
 	private final String clientFingerprint;
 
-	public BackendConnector(List<BackendServer> servers, ForwardingToken tokens) throws GeneralSecurityException {
+	public BackendConnector(List<String> servers, ForwardingToken tokens) throws GeneralSecurityException {
 		this.tokens = Objects.requireNonNull(tokens);
 		if (servers.isEmpty())
 			throw new IllegalArgumentException("At least one initial backend is required");
-		this.servers = List.copyOf(servers);
+		this.initialServers = List.copyOf(servers);
 		var certificate = SelfSignedCertificate.generate("Onyxium Forwarding");
 		clientFingerprint = ForwardingToken.fingerprint(certificate.certificate());
 		ssl = QuicSslContextBuilder.forClient()
@@ -94,13 +96,13 @@ public final class BackendConnector {
 			.build();
 	}
 
-	public void connect(ProxyPlayer player, CommandDispatcher commands) {
+	public void connect(ProxyPlayer player, ProxyServer proxy) {
 		if (!(player.connection() instanceof HytaleProtocolConnection connection)) {
 			throw new IllegalArgumentException("Backend forwarding requires a QUIC connection");
 		}
 		if (!connection.eventLoop().inEventLoop())
 			throw new IllegalStateException("Not on connection event loop");
-		new Route(player, connection, commands).start();
+		new Route(player, connection, proxy).start();
 	}
 
 	private final class Route {
@@ -109,7 +111,9 @@ public final class BackendConnector {
 
 		final HytaleProtocolConnection client;
 
-		final CommandDispatcher commands;
+		final ProxyServer proxy;
+
+		final ArrayDeque<String> candidates = new ArrayDeque<>();
 
 		Session current;
 
@@ -122,18 +126,40 @@ public final class BackendConnector {
 		// Even a switch with no asset changes has to wait for the fade.
 		List<UnknownPacket> pendingUpdates;
 
-		Route(ProxyPlayer player, HytaleProtocolConnection client, CommandDispatcher commands) {
+		Route(ProxyPlayer player, HytaleProtocolConnection client, ProxyServer proxy) {
 			this.player = player;
 			this.client = client;
-			this.commands = commands;
+			this.proxy = proxy;
+		}
+
+		/// Resolve names when attempted so a removed destination cannot be revived by
+		/// fallback.
+		Session nextCandidate() {
+			while (!candidates.isEmpty()) {
+				var server = proxy.backends().get(candidates.removeFirst());
+				if (server != null)
+					return new Session(this, server);
+			}
+			return null;
 		}
 
 		void start() {
 			if (player.clientType() == ClientType.EDITOR) {
-				current = new Session(this, player.currentBackend().orElseThrow(), -1);
+				current = new Session(this, player.currentBackend().orElseThrow());
 			}
 			else {
-				current = new Session(this, servers.getFirst(), 0);
+				candidates.addAll(initialServers);
+				var preferred = player.initialBackend();
+				if (preferred != null) {
+					candidates.remove(preferred);
+					candidates.addFirst(preferred);
+				}
+				current = nextCandidate();
+				if (current == null) {
+					client.disconnect(FormattedMessage.text("No login backend is available."),
+							DisconnectErrorCode.NO_ERROR);
+					return;
+				}
 				player.onSwitchRequest(this::switchTo);
 			}
 			client.onClose(() -> {
@@ -159,7 +185,7 @@ public final class BackendConnector {
 				request.complete(BackendSwitchResult.ALREADY_CONNECTED);
 				return;
 			}
-			pending = new Session(this, target, -1);
+			pending = new Session(this, target);
 			pending.switchRequest = request;
 			pending.connect();
 		}
@@ -234,10 +260,6 @@ public final class BackendConnector {
 		// Follows the destination from pending through handoff until gameplay or close.
 		private SwitchRequest switchRequest;
 
-		/// Only initial game logins participate in ordered fallback. Editors and
-		/// explicit switches use -1 because they target a specific backend.
-		private final int index;
-
 		private final BackendServer server;
 
 		private Future<?> timeout;
@@ -264,11 +286,10 @@ public final class BackendConnector {
 
 		private boolean closed;
 
-		Session(Route route, BackendServer server, int index) {
+		Session(Route route, BackendServer server) {
 			this.route = route;
 			this.player = route.player;
 			this.client = route.client;
-			this.index = index;
 			this.server = server;
 		}
 
@@ -296,6 +317,10 @@ public final class BackendConnector {
 			}
 			if (event.isCancelled()) {
 				reject(event.getCancelledMessage(), BackendSwitchResult.CANCELLED);
+				return;
+			}
+			if (!server.equals(route.proxy.backends().get(server.name()))) {
+				reject(FormattedMessage.text("Backend was removed."), BackendSwitchResult.UNKNOWN_BACKEND);
 				return;
 			}
 			if (route.pending == this)
@@ -429,6 +454,7 @@ public final class BackendConnector {
 		void activate() {
 			timeout.cancel(false);
 			ready = true;
+			route.candidates.clear();
 			player.currentBackend(server);
 			client.onWritabilityChanged(() -> game.config().setAutoRead(client.gameStreamWritable()));
 			client.readEnabled(game.isWritable());
@@ -544,8 +570,8 @@ public final class BackendConnector {
 				close();
 				return;
 			}
-			if (!ready && index >= 0 && client.active() && index + 1 < servers.size()) {
-				var next = new Session(route, servers.get(index + 1), index + 1);
+			var next = !ready && client.active() ? route.nextCandidate() : null;
+			if (next != null) {
 				route.current = next;
 				next.pendingClientStreams.addAll(pendingClientStreams);
 				pendingClientStreams.clear();
@@ -639,7 +665,8 @@ public final class BackendConnector {
 						});
 					}
 					else {
-						client.setPacketHandler(new ForwardingPacketHandler(player, route.commands, route::forward));
+						client.setPacketHandler(
+								new ForwardingPacketHandler(player, route.proxy.commandDispatcher(), route::forward));
 					}
 					activate();
 					return;

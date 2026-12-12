@@ -45,9 +45,27 @@ public interface ProxyServer {
 	/// Call from outside a network event loop, such as the console or a shutdown hook.
 	void shutdown();
 
-	/// All configured destinations by name, including those outside the login fallback list.
-	/// The map is read-only and remains stable until the proxy restarts.
+	/// Read-only snapshot of configured and runtime destinations, in registration order.
 	Map<String, BackendServer> backends();
+
+	/// Makes a backend available for routing until removal or restart. Returns false
+	/// if the name is taken. Registration does not change the login fallback order.
+	boolean registerBackend(BackendServer backend);
+
+	/// Stops new connections without disconnecting existing players or editing YAML.
+	/// Returns false if the name is absent or points to a different address.
+	boolean unregisterBackend(BackendServer backend);
+
+	/// Players currently routed to this exact destination, excluding asset editors.
+	default List<Player> players(BackendServer backend) {
+		Objects.requireNonNull(backend, "backend");
+		return players().stream().filter(player -> backend.equals(player.currentBackend().orElse(null))).toList();
+	}
+
+	/// Counts players using the same handoff boundary as [Player#currentBackend()].
+	default int playerCount(BackendServer backend) {
+		return players(backend).size();
+	}
 
 	/// Returns an unmodifiable snapshot of the registered players.
 	///

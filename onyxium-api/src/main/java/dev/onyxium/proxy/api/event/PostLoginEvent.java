@@ -3,6 +3,7 @@ package dev.onyxium.proxy.api.event;
 import java.util.Objects;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import dev.onyxium.eventbus.CancellableEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
@@ -13,6 +14,8 @@ import dev.onyxium.proxy.api.player.Player;
 public final class PostLoginEvent implements CancellableEvent {
 
 	private final Player player;
+
+	private String initialBackend;
 
 	private boolean cancelled;
 
@@ -26,6 +29,18 @@ public final class PostLoginEvent implements CancellableEvent {
 	@NotNull
 	public Player player() {
 		return this.player;
+	}
+
+	/// The preferred registered name, or `null` to use the configured login order.
+	public @Nullable String initialBackend() {
+		return initialBackend;
+	}
+
+	/// Try this backend first for this login only. Missing, rejected or unreachable
+	/// destinations fall through to the configured list. Each attempt still fires
+	/// [BackendPreConnectEvent].
+	public void setInitialBackend(@Nullable String name) {
+		initialBackend = name;
 	}
 
 	/// Returns the reason sent to the client if the login is cancelled.

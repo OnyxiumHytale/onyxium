@@ -359,7 +359,7 @@ public class ForwardingIntegrationTest {
 			backends.add(new BackendServer("first", (InetSocketAddress) rejectingBackendSocket.localAddress()));
 		}
 		backends.add(new BackendServer("lobby", (InetSocketAddress) backendSocket.localAddress()));
-		var connector = new BackendConnector(backends, tokens);
+		var connector = new BackendConnector(backends.stream().map(BackendServer::name).toList(), tokens);
 		proxy = new NettyNetworkManager(new InetSocketAddress("127.0.0.1", 0), new AuthenticationService() {
 			@Override
 			public CompletionStage<Grant> requestGrant(Connect connect) {
@@ -371,8 +371,9 @@ public class ForwardingIntegrationTest {
 					String server) {
 				return CompletableFuture.completedFuture("proxy-authenticated");
 			}
-		}, null, player -> connector.connect(player, server.commandDispatcher()));
+		}, null, player -> connector.connect(player, server));
 		server = new OnyxiumProxy(proxy);
+		backends.forEach(server::registerBackend);
 		server.commandDispatcher().registerHandler(new PlayerCommands());
 		server.start();
 		var clientCertificate = SelfSignedCertificate.generate("Client Test");

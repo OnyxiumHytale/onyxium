@@ -154,6 +154,7 @@ public final class AuthenticationPacketHandler extends GenericPacketHandler {
 				connection.disconnect(event.getCancelledMessage(), DisconnectErrorCode.AUTH_FAILED);
 				return;
 			}
+			player.initialBackend(event.initialBackend());
 			if (!login.players().register(player)) {
 				connection.disconnect(FormattedMessage.text("You are already connected to this proxy."),
 						DisconnectErrorCode.AUTH_FAILED);
