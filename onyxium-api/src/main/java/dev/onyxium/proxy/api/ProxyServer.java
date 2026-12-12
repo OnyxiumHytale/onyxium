@@ -56,6 +56,11 @@ public interface ProxyServer {
 	/// Returns false if the name is absent or points to a different address.
 	boolean unregisterBackend(BackendServer backend);
 
+	/// Checks whether a registered backend accepts a Hytale QUIC handshake within
+	/// three seconds. No player identity is sent. A reachable backend can still
+	/// reject forwarding or individual players. Returns false while the proxy is stopped.
+	CompletionStage<Boolean> isBackendAvailable(String name);
+
 	/// Players currently routed to this exact destination, excluding asset editors.
 	default List<Player> players(BackendServer backend) {
 		Objects.requireNonNull(backend, "backend");

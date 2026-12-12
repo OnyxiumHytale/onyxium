@@ -96,6 +96,11 @@ public final class OnyxiumProxy implements ProxyServer, Lifecycle {
 	}
 
 	@Override
+	public CompletionStage<Boolean> isBackendAvailable(String name) {
+		return networkManager.isBackendAvailable(name);
+	}
+
+	@Override
 	public Collection<Player> players() {
 		return List.copyOf(networkManager.players().players());
 	}

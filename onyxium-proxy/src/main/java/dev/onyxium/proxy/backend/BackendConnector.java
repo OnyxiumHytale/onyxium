@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
@@ -22,6 +24,7 @@ import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.EventLoop;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.socket.ChannelInputShutdownEvent;
 import io.netty.channel.socket.ChannelOutputShutdownEvent;
@@ -75,6 +78,8 @@ public final class BackendConnector {
 	// Removed backends can release their manifest once the last session leaves.
 	private final Map<BackendServer, UnknownPacket> manifests = Collections.synchronizedMap(new WeakHashMap<>());
 
+	private final Map<InetSocketAddress, CompletableFuture<Boolean>> probes = new ConcurrentHashMap<>();
+
 	private final ForwardingToken tokens;
 
 	private final QuicSslContext ssl;
@@ -94,6 +99,56 @@ public final class BackendConnector {
 			.applicationProtocols("hytale/3")
 			.earlyData(false)
 			.build();
+	}
+
+	private ChannelFuture bindTransport(EventLoop loop) {
+		var codec = new QuicClientCodecBuilder().sslContext(ssl)
+			.maxIdleTimeout(30, TimeUnit.SECONDS)
+			.initialMaxData(QuicTransportParameters.CONNECTION_BUFFER_SIZE)
+			.initialMaxStreamDataBidirectionalLocal(QuicTransportParameters.STREAM_BUFFER_SIZE)
+			.initialMaxStreamDataBidirectionalRemote(QuicTransportParameters.STREAM_BUFFER_SIZE)
+			.initialMaxStreamDataUnidirectional(QuicTransportParameters.STREAM_BUFFER_SIZE)
+			.initialMaxStreamsBidirectional(8)
+			.initialMaxStreamsUnidirectional(8)
+			.build();
+		return new Bootstrap().group(loop).channel(NioDatagramChannel.class).handler(codec).bind(0);
+	}
+
+	/// Concurrent queries for one address share a short-lived transport. Closing
+	/// the UDP channel also stops a handshake still pending at the deadline.
+	public CompletionStage<Boolean> checkAvailability(BackendServer server, EventLoop loop) {
+		var address = server.address();
+		var probe = probes.computeIfAbsent(address,
+				target -> CompletableFuture.supplyAsync(() -> probe(target, loop), Thread::startVirtualThread));
+		probe.whenComplete((_, _) -> probes.remove(address, probe));
+		return probe.minimalCompletionStage();
+	}
+
+	private boolean probe(InetSocketAddress address, EventLoop loop) {
+		Channel socket = null;
+		try {
+			var bound = bindTransport(loop);
+			socket = bound.channel();
+			if (!bound.awaitUninterruptibly().isSuccess())
+				return false;
+			var handshake = QuicChannel.newBootstrap(socket)
+				.handler(new ChannelInboundHandlerAdapter())
+				.streamHandler(new ChannelInboundHandlerAdapter())
+				.remoteAddress(address)
+				.connect();
+			if (!handshake.awaitUninterruptibly(3, TimeUnit.SECONDS) || !handshake.isSuccess())
+				return false;
+			handshake.getNow().close().awaitUninterruptibly();
+			return true;
+		}
+		catch (RuntimeException failure) {
+			LOGGER.debug("Backend probe failed for {}", address, failure);
+			return false;
+		}
+		finally {
+			if (socket != null)
+				socket.close();
+		}
 	}
 
 	public void connect(ProxyPlayer player, ProxyServer proxy) {
@@ -329,80 +384,67 @@ public final class BackendConnector {
 		}
 
 		void openTransport() {
-			var codec = new QuicClientCodecBuilder().sslContext(ssl)
-				.maxIdleTimeout(30, TimeUnit.SECONDS)
-				.initialMaxData(QuicTransportParameters.CONNECTION_BUFFER_SIZE)
-				.initialMaxStreamDataBidirectionalLocal(QuicTransportParameters.STREAM_BUFFER_SIZE)
-				.initialMaxStreamDataBidirectionalRemote(QuicTransportParameters.STREAM_BUFFER_SIZE)
-				.initialMaxStreamDataUnidirectional(QuicTransportParameters.STREAM_BUFFER_SIZE)
-				.initialMaxStreamsBidirectional(8)
-				.initialMaxStreamsUnidirectional(8)
-				.build();
-			new Bootstrap().group(client.channel().eventLoop())
-				.channel(NioDatagramChannel.class)
-				.handler(codec)
-				.bind(0)
-				.addListener(bound -> {
-					if (!bound.isSuccess()) {
-						fail("Could not open backend transport.");
+			bindTransport(client.channel().eventLoop()).addListener(bound -> {
+				if (!bound.isSuccess()) {
+					fail("Could not open backend transport.");
+					return;
+				}
+				datagram = ((ChannelFuture) bound).channel();
+				if (closed || !client.active()) {
+					close();
+					return;
+				}
+				QuicChannel.newBootstrap(datagram).handler(new ChannelInboundHandlerAdapter() {
+					@Override
+					public void channelInactive(ChannelHandlerContext context) {
+						fail("Backend disconnected.");
+						context.fireChannelInactive();
+					}
+
+					@Override
+					public void exceptionCaught(ChannelHandlerContext context, Throwable cause) {
+						fail("Backend transport failed.");
+					}
+				}).streamHandler(new ChannelInitializer<QuicStreamChannel>() {
+					@Override
+					protected void initChannel(QuicStreamChannel stream) {
+						serverStream(stream);
+					}
+				}).remoteAddress(server.address()).connect().addListener(connected -> {
+					if (!connected.isSuccess()) {
+						fail("Could not connect to backend.");
 						return;
 					}
-					datagram = ((ChannelFuture) bound).channel();
+					backend = (QuicChannel) connected.getNow();
 					if (closed || !client.active()) {
 						close();
 						return;
 					}
-					QuicChannel.newBootstrap(datagram).handler(new ChannelInboundHandlerAdapter() {
-						@Override
-						public void channelInactive(ChannelHandlerContext context) {
-							fail("Backend disconnected.");
-							context.fireChannelInactive();
-						}
-
-						@Override
-						public void exceptionCaught(ChannelHandlerContext context, Throwable cause) {
-							fail("Backend transport failed.");
-						}
-					}).streamHandler(new ChannelInitializer<QuicStreamChannel>() {
+					backend.createStream(QuicStreamType.BIDIRECTIONAL, new ChannelInitializer<QuicStreamChannel>() {
 						@Override
 						protected void initChannel(QuicStreamChannel stream) {
-							serverStream(stream);
+							var decoder = new PacketDecoder();
+							stream.pipeline().addLast(decoder, new PacketEncoder(), new BackendPackets());
 						}
-					}).remoteAddress(server.address()).connect().addListener(connected -> {
-						if (!connected.isSuccess()) {
-							fail("Could not connect to backend.");
+					}).addListener(created -> {
+						if (!created.isSuccess()) {
+							fail("Could not open backend game stream.");
 							return;
 						}
-						backend = (QuicChannel) connected.getNow();
+						game = (QuicStreamChannel) created.getNow();
 						if (closed || !client.active()) {
 							close();
 							return;
 						}
-						backend.createStream(QuicStreamType.BIDIRECTIONAL, new ChannelInitializer<QuicStreamChannel>() {
-							@Override
-							protected void initChannel(QuicStreamChannel stream) {
-								var decoder = new PacketDecoder();
-								stream.pipeline().addLast(decoder, new PacketEncoder(), new BackendPackets());
-							}
-						}).addListener(created -> {
-							if (!created.isSuccess()) {
-								fail("Could not open backend game stream.");
-								return;
-							}
-							game = (QuicStreamChannel) created.getNow();
-							if (closed || !client.active()) {
-								close();
-								return;
-							}
-							try {
-								sendConnect();
-							}
-							catch (Exception exception) {
-								fail("Could not forward player identity.");
-							}
-						});
+						try {
+							sendConnect();
+						}
+						catch (Exception exception) {
+							fail("Could not forward player identity.");
+						}
 					});
 				});
+			});
 		}
 
 		void sendConnect() throws Exception {

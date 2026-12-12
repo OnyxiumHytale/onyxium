@@ -7,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -150,6 +152,16 @@ public final class NettyNetworkManager implements NetworkManager {
 	@Override
 	public boolean running() {
 		return this.running;
+	}
+
+	public CompletionStage<Boolean> isBackendAvailable(String name) {
+		var backend = backends.get(Objects.requireNonNull(name, "name"));
+		if (!running || backend == null || backendConnector == null)
+			return CompletableFuture.completedStage(false);
+		var listener = channel;
+		if (listener == null)
+			return CompletableFuture.completedStage(false);
+		return backendConnector.checkAvailability(backend, listener.eventLoop());
 	}
 
 	public void start(ProxyServer proxy) throws LifecycleException {
