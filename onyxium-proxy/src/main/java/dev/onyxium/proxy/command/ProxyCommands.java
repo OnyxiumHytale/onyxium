@@ -23,6 +23,16 @@ public final class ProxyCommands {
 		source.sendMessage("Onyxium proxy: %d player(s) connected.".formatted(proxy.players().size()));
 	}
 
+	@Command(name = "onyxium metrics", description = "Show network and asset worker load.")
+	public void metrics(ConsoleSource source) {
+		proxy.networkManager().metrics().ifPresentOrElse(sample -> {
+			var assets = sample.assets();
+			source.sendMessage(String.format(Locale.ROOT,
+					"Event loop delay %.2f ms (peak %.2f ms), %d pending tasks. Asset jobs %d active, %d queued, %d rejected.",
+					sample.delayMillis(), sample.peakDelayMillis(), sample.pendingTasks(), assets.active(), assets.queued(), assets.rejected()));
+		}, () -> source.sendMessage("Network metrics are unavailable."));
+	}
+
 	@Command(name = "onyxium players", permission = "onyxium.players", description = "List players connected to the proxy.")
 	public void players(CommandSource source) {
 		var players = proxy.players();

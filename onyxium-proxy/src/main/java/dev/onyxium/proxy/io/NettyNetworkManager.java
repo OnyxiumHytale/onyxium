@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
@@ -40,6 +41,7 @@ import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.backend.BackendServer;
 import dev.onyxium.proxy.api.network.NetworkInfo;
 import dev.onyxium.proxy.api.network.NetworkManager;
+import dev.onyxium.proxy.api.network.NetworkMetrics;
 import dev.onyxium.proxy.auth.AuthConfiguration;
 import dev.onyxium.proxy.auth.AuthenticationService;
 import dev.onyxium.proxy.auth.HytaleAuthenticationService;
@@ -85,6 +87,8 @@ public final class NettyNetworkManager implements NetworkManager {
 	private EventLoopGroup eventLoopGroup;
 
 	private Channel channel;
+
+	private EventLoopMonitor monitor;
 
 	ChannelGroup connections;
 
@@ -155,6 +159,14 @@ public final class NettyNetworkManager implements NetworkManager {
 		return this.running;
 	}
 
+	@Override
+	public Optional<NetworkMetrics> metrics() {
+		if (!running)
+			return Optional.empty();
+		var assets = backendConnector == null ? new NetworkMetrics.AssetQueue(0, 0, 0) : backendConnector.assetQueue();
+		return Optional.of(monitor.snapshot(assets));
+	}
+
 	public CompletionStage<Boolean> isBackendAvailable(String name) {
 		var backend = backends.get(Objects.requireNonNull(name, "name"));
 		if (!running || backend == null || backendConnector == null)
@@ -191,6 +203,7 @@ public final class NettyNetworkManager implements NetworkManager {
 				.sync()
 				.channel();
 
+			monitor = new EventLoopMonitor(channel);
 			this.running = true;
 			LOGGER.info("Listening on {} (ALPN: {})", this.networkInfo.bindAddress(),
 					String.join(", ", this.networkInfo.applicationProtocols()));

@@ -73,6 +73,12 @@ Use the proxy JAR without the `-plain` suffix. Rename it to `onyxium-proxy.jar` 
 
 </details>
 
+## Checking proxy load
+
+Run `onyxium metrics` in the proxy console to see how late the network event loop ran its latest timer, the peak delay since startup and how many tasks are waiting. The timer runs every 250 ms.
+
+The same command shows active and queued asset jobs. If the rejection count keeps climbing, the proxy is receiving more asset work than it can handle. Plugins can read these figures through `proxyServer().networkManager().metrics()`.
+
 ## Plugin development
 
 The API and proxy share a version. The example below follows the current snapshot on `main`. For a release, use `https://repo.onyxium.dev/releases` and match the dependency version to your proxy’s `--version` output.

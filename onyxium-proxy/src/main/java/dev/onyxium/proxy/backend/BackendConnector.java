@@ -55,6 +55,7 @@ import dev.onyxium.proxy.api.event.BackendDisconnectEvent.Cause;
 import dev.onyxium.proxy.api.event.BackendKickEvent;
 import dev.onyxium.proxy.api.event.BackendPreConnectEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
+import dev.onyxium.proxy.api.network.NetworkMetrics;
 import dev.onyxium.proxy.api.ui.CustomHud;
 import dev.onyxium.proxy.io.QuicTransportParameters;
 import dev.onyxium.proxy.io.connection.DisconnectErrorCode;
@@ -130,6 +131,10 @@ public final class BackendConnector implements AutoCloseable {
 			.applicationProtocols("hytale/3")
 			.earlyData(false)
 			.build();
+	}
+
+	public NetworkMetrics.AssetQueue assetQueue() {
+		return workers.metrics();
 	}
 
 	@Override

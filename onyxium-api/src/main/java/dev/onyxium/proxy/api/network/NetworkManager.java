@@ -1,5 +1,7 @@
 package dev.onyxium.proxy.api.network;
 
+import java.util.Optional;
+
 import org.jetbrains.annotations.NotNull;
 
 public interface NetworkManager {
@@ -8,5 +10,11 @@ public interface NetworkManager {
 	NetworkInfo networkInfo();
 
 	boolean running();
+
+	/// Returns the latest sample without waiting for the network thread.
+	/// Empty while the listener is stopped or monitoring is unavailable.
+	default Optional<NetworkMetrics> metrics() {
+		return Optional.empty();
+	}
 
 }
