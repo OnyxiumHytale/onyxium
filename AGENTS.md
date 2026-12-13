@@ -35,6 +35,7 @@ Onyxium is a Java 25 proxy for Hytale. Players authenticate once and keep their 
 - The proxy handles device login and session refresh. Session tokens, identity tokens and the audience belong to runtime authentication. Keep them out of YAML. Treat `onyxium-auth.json`, forwarding secrets and publishing credentials as private.
 - The proxy generates `forwarding.secret` on first launch. Each backend plugin reads the same value from `ForwardingSecret` in its own `config.json`. Keep offline backends reachable only from the proxy network. Invalid forwarding configuration must reject connections.
 - Keep the transport boundary clear. The proxy uses Netty QUIC. The backend uses Hytale's `PacketAdapters` and native connection APIs. Keep forwarding handshakes dedicated to authentication.
+- Each listener event loop owns a UDP socket. When sharing a port, use one `QuicCodecDispatcher` across sockets and keep each player's backend channels on the client's loop. Check both a single loop and a shared port when changing this path.
 
 ## Switching and recovery
 
@@ -46,6 +47,7 @@ Onyxium is a Java 25 proxy for Hytale. Players authenticate once and keep their 
 
 ## Plugin API
 
+- Change proxy decisions only during synchronous event delivery on the dispatch thread. Keep blocking shutdown and plugin lifecycle calls off network event loops.
 - Use the public API in commands and examples. Avoid casts to `ProxyPlayer`. `Player.switchBackend` reports results silently. The calling command owns progress, success, failure and cancellation messages.
 - Fire `BackendPreConnectEvent` before connecting. Cancellation skips the candidate during login or recovery and leaves the player in place during a manual switch.
 - Plugins extend `Plugin`, receive `ProxyServer` and declare `onyxium.json` at the JAR root. Respect `dependencies` and `optionalDependencies`. Keep registrations, services and scheduled tasks scoped to their owning plugin and clean them up on disable.

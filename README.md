@@ -75,9 +75,23 @@ Use the proxy JAR without the `-plain` suffix. Rename it to `onyxium-proxy.jar` 
 
 ## Checking proxy load
 
-Run `onyxium metrics` in the proxy console to see how late the network event loop ran its latest timer, the peak delay since startup and how many tasks are waiting. The timer runs every 250 ms.
+Run `onyxium metrics` in the proxy console to see how the network threads are keeping up. Each event loop runs a timer every 250 ms. The summary shows the longest current delay, the peak since startup and the total number of waiting tasks.
 
-The same command shows active and queued asset jobs. If the rejection count keeps climbing, the proxy is receiving more asset work than it can handle. Plugins can read these figures through `proxyServer().networkManager().metrics()`.
+Check the individual loops to see where work is piling up. Connection counts include players logging in and asset editors. Each player's backend connection runs on the same loop and doesn't count twice.
+
+The asset queue is shared across all loops. If the rejection count keeps climbing, the proxy is receiving more asset work than it can handle. Plugins can read the summary through `proxyServer().networkManager().metrics()` and the individual samples through `NetworkMetrics.loops()`.
+
+### Choosing the number of event loops
+
+By default, Onyxium uses one event loop per available processor, up to four. To change this, set `event-loops` under `listener` in `onyxium.yml` and restart the proxy.
+
+| Value | Behaviour |
+| --- | --- |
+| `0` | Choose automatically (default) |
+| `1` | Use a single UDP socket and event loop |
+| `2` to `64` | Use that many event loops, each with a socket on the same UDP port |
+
+If the system lacks `SO_REUSEPORT` support, Onyxium logs a warning and uses one loop. Run only one proxy per address and port. Compare delays under similar load before increasing the count, as extra threads can add overhead.
 
 ## Plugin development
 
