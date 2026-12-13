@@ -6,7 +6,10 @@ import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 
+import io.netty.buffer.ByteBufUtil;
+
 import dev.onyxium.proxy.io.packet.Packet;
+import dev.onyxium.proxy.io.packet.PacketFrame;
 import dev.onyxium.proxy.io.packet.UnknownPacket;
 
 /// Negotiate common files and registry changes upstream while the client keeps
@@ -89,10 +92,10 @@ final class SwitchSetup {
 				}, eventLoop);
 			}
 			case JOIN_WORLD -> {
-				if (updates == null || !(packet instanceof UnknownPacket join) || join.payloadSize() != 17)
+				if (updates == null || !(packet instanceof PacketFrame join) || join.payloadSize() != 17)
 					throw new IllegalStateException("Unexpected JoinWorld");
 				// Only replace the transition flags. Keep the destination world UUID.
-				var bytes = join.bytes();
+				var bytes = ByteBufUtil.getBytes(join.content());
 				bytes[8] = (byte) (CLEAR_WORLD | (fadeInOut ? FADE_IN_OUT : 0));
 				return new UnknownPacket(bytes);
 			}

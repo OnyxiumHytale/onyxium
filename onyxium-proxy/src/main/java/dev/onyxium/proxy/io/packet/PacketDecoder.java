@@ -37,7 +37,7 @@ public final class PacketDecoder extends ByteToMessageDecoder {
 		if (in.readableBytes() - 8 < length)
 			return;
 		if (info == null) {
-			out.add(new UnknownPacket(in.readSlice(8 + length)));
+			out.add(new PacketFrame(id, in.readRetainedSlice(8 + length)));
 			return;
 		}
 		in.skipBytes(8);

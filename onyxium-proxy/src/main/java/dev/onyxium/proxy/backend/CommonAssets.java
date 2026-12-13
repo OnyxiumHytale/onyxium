@@ -15,6 +15,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
 import dev.onyxium.proxy.io.packet.PacketDecoder;
+import dev.onyxium.proxy.io.packet.PacketFrame;
 import dev.onyxium.proxy.io.packet.UnknownPacket;
 import dev.onyxium.proxy.io.packet.VarInts;
 
@@ -44,22 +45,16 @@ final class CommonAssets {
 		settings = packet;
 	}
 
-	void edited(UnknownPacket packet) {
-		var buf = Unpooled.wrappedBuffer(packet.bytes());
-		try {
-			buf.skipBytes(8);
-			if (packet.id() == INITIALIZE) {
-				buf.skipBytes(4);
-				var file = readFile(buf);
-				edits.put(file.name, file.hash);
-			}
-			else {
-				for (var file : readFiles(buf))
-					edits.put(file.name, "");
-			}
+	void edited(PacketFrame packet) {
+		var buf = packet.payload();
+		if (packet.id() == INITIALIZE) {
+			buf.skipBytes(4);
+			var file = readFile(buf);
+			edits.put(file.name, file.hash);
 		}
-		finally {
-			buf.release();
+		else {
+			for (var file : readFiles(buf))
+				edits.put(file.name, "");
 		}
 	}
 

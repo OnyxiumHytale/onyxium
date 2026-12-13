@@ -4,6 +4,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -59,16 +60,25 @@ public class PacketCodecTest {
 	}
 
 	@Test
-	public void opaquePacketsKeepTheirOriginalFrameAndId() {
+	public void forwardsOpaqueFramesWithoutCopyingAndKeepsSnapshotsAfterRelease() {
 		var channel = new EmbeddedChannel(new PacketDecoder(), new PacketEncoder());
 		var original = HexFormat.of().parseHex("05000000840300000102030405");
+		var input = Unpooled.wrappedBuffer(original.clone());
 		try {
-			channel.writeInbound(Unpooled.wrappedBuffer(original.clone()));
-			var packet = (UnknownPacket) channel.readInbound();
-			assertEquals(900, packet.id());
-			channel.writeOutbound(packet);
+			channel.writeInbound(input);
+			var packet = (PacketFrame) channel.readInbound();
+			UnknownPacket snapshot;
+			try {
+				assertEquals(900, packet.id());
+				snapshot = packet.snapshot();
+				PacketEncoder.writeAndFlush(channel, packet);
+			}
+			finally {
+				packet.release();
+			}
 			var bytes = (ByteBuf) channel.readOutbound();
 			try {
+				assertSame(input.array(), bytes.array());
 				var actual = new byte[bytes.readableBytes()];
 				bytes.readBytes(actual);
 				assertArrayEquals(original, actual);
@@ -76,6 +86,8 @@ public class PacketCodecTest {
 			finally {
 				bytes.release();
 			}
+			assertEquals(0, input.refCnt());
+			assertArrayEquals(original, snapshot.bytes());
 		}
 		finally {
 			channel.finishAndReleaseAll();

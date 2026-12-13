@@ -3,7 +3,6 @@ package dev.onyxium.proxy.io.packet;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
-import java.util.zip.Checksum;
 
 import io.netty.buffer.ByteBuf;
 
@@ -23,7 +22,7 @@ public final class UnknownPacket implements Packet {
 	/// outlive Netty's input buffer without retaining a larger pooled allocation.
 	UnknownPacket(ByteBuf frame) {
 		bytes = new byte[frame.readableBytes()];
-		frame.readBytes(bytes);
+		frame.getBytes(frame.readerIndex(), bytes);
 	}
 
 	public int payloadSize() {
@@ -36,11 +35,6 @@ public final class UnknownPacket implements Packet {
 
 	public boolean sameContent(UnknownPacket other) {
 		return other != null && Arrays.equals(bytes, other.bytes);
-	}
-
-	/// Include the frame boundary without copying or decompressing large asset packets.
-	public void updateChecksum(Checksum checksum) {
-		checksum.update(bytes);
 	}
 
 	@Override

@@ -64,6 +64,7 @@ import dev.onyxium.proxy.io.packet.ClientType;
 import dev.onyxium.proxy.io.packet.Packet;
 import dev.onyxium.proxy.io.packet.PacketDecoder;
 import dev.onyxium.proxy.io.packet.PacketEncoder;
+import dev.onyxium.proxy.io.packet.PacketFrame;
 import dev.onyxium.proxy.io.packet.UnknownPacket;
 import dev.onyxium.proxy.io.packet.auth.AuthGrant;
 import dev.onyxium.proxy.io.packet.auth.Connect;
@@ -224,7 +225,7 @@ public final class BackendConnector implements AutoCloseable {
 
 		WorldStreams worlds;
 
-		Packet viewRadius;
+		UnknownPacket viewRadius;
 
 		// Even a switch with no asset changes has to wait for the chunk acknowledgement.
 		List<UnknownPacket> pendingUpdates;
@@ -340,15 +341,15 @@ public final class BackendConnector implements AutoCloseable {
 			// Discard input from the old world while finding a replacement.
 			if (current.closed)
 				return;
-			if (current.awaitingAssetRequest && packet instanceof UnknownPacket frame
-					&& frame.id() == CommonAssets.REQUEST) {
-				current.awaitingAssetRequest = false;
-				current.prepareRequest(frame);
-				return;
+			if (packet instanceof PacketFrame frame) {
+				if (current.awaitingAssetRequest && frame.id() == CommonAssets.REQUEST) {
+					current.awaitingAssetRequest = false;
+					current.prepareRequest(frame.snapshot());
+					return;
+				}
+				if (frame.id() == SwitchSetup.VIEW_RADIUS && frame.payloadSize() == Integer.BYTES)
+					viewRadius = frame.snapshot();
 			}
-			if (packet.id() == SwitchSetup.VIEW_RADIUS && packet instanceof UnknownPacket radius
-					&& radius.payloadSize() == Integer.BYTES)
-				viewRadius = packet;
 			// Wait for the client to acknowledge JoinWorld. Both ClearChunks
 			// and live block updates can discard the terrain, so defer them together.
 			if (pendingUpdates != null) {
@@ -437,7 +438,7 @@ public final class BackendConnector implements AutoCloseable {
 
 		private CustomHud transitionHud;
 
-		private Packet hudVisibility;
+		private UnknownPacket hudVisibility;
 
 		private final BackendAssets assets = new BackendAssets();
 
@@ -538,7 +539,7 @@ public final class BackendConnector implements AutoCloseable {
 
 		/// Cover the world before JoinWorld. Keep the previous visibility settings
 		/// as a fallback if the destination sends none of its own.
-		void showTransitionHud(Packet previousVisibility) {
+		void showTransitionHud(UnknownPacket previousVisibility) {
 			if (transitionHud == null)
 				return;
 			if (hudVisibility == null)
@@ -755,7 +756,7 @@ public final class BackendConnector implements AutoCloseable {
 		}
 
 		void send(Packet packet) {
-			game.writeAndFlush(packet).addListener(result -> {
+			PacketEncoder.writeAndFlush(game, packet).addListener(result -> {
 				if (!result.isSuccess())
 					fail("Backend write failed.");
 			});
@@ -977,17 +978,16 @@ public final class BackendConnector implements AutoCloseable {
 					disconnected(cause, message);
 					return;
 				}
-				if (ready || setup != null) {
+				if ((ready || setup != null) && packet instanceof PacketFrame frame) {
 					// Each update replaces the entire set of visible components.
-					if (packet.id() == VISIBLE_HUD_COMPONENTS) {
-						hudVisibility = packet;
+					if (frame.id() == VISIBLE_HUD_COMPONENTS) {
+						hudVisibility = frame.snapshot();
 						if (transitionHud != null)
 							return;
 					}
-					if (packet instanceof UnknownPacket frame && frame.id() == CommonAssets.WORLD_SETTINGS
-							&& advertiseAssets(frame))
+					if (frame.id() == CommonAssets.WORLD_SETTINGS && advertiseAssets(frame.snapshot()))
 						return;
-					assets.record(packet, setup != null);
+					assets.record(frame, setup != null);
 				}
 				if (setup != null) {
 					var join = setup.accept(packet, route.viewRadius, transitionHud == null);

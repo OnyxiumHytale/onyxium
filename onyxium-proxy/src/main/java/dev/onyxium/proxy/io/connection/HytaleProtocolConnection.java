@@ -31,6 +31,7 @@ import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.io.packet.FormattedMessageCodec;
 import dev.onyxium.proxy.io.packet.Packet;
 import dev.onyxium.proxy.io.packet.PacketDecoder;
+import dev.onyxium.proxy.io.packet.PacketEncoder;
 import dev.onyxium.proxy.io.packet.connection.ServerDisconnect;
 import dev.onyxium.proxy.io.packet.handler.GenericPacketHandler;
 
@@ -225,7 +226,7 @@ public final class HytaleProtocolConnection implements ProtocolConnection {
 			close();
 			return;
 		}
-		gameStream.writeAndFlush(packet).addListener(result -> {
+		PacketEncoder.writeAndFlush(gameStream, packet).addListener(result -> {
 			if (!result.isSuccess()) {
 				close();
 			}

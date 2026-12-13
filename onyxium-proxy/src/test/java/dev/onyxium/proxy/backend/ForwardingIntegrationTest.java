@@ -64,6 +64,7 @@ import dev.onyxium.proxy.io.packet.ClientType;
 import dev.onyxium.proxy.io.packet.Packet;
 import dev.onyxium.proxy.io.packet.PacketDecoder;
 import dev.onyxium.proxy.io.packet.PacketEncoder;
+import dev.onyxium.proxy.io.packet.PacketFrame;
 import dev.onyxium.proxy.io.packet.ProtocolVersion;
 import dev.onyxium.proxy.io.packet.UnknownPacket;
 import dev.onyxium.proxy.io.packet.auth.AuthGrant;
@@ -343,7 +344,7 @@ public class ForwardingIntegrationTest {
 									}
 								}
 								else {
-									context.writeAndFlush(packet);
+									PacketEncoder.writeAndFlush(context.channel(), packet);
 								}
 							}
 						});
@@ -442,7 +443,7 @@ public class ForwardingIntegrationTest {
 							else {
 								if (packet instanceof ServerAuthToken)
 									context.pipeline().get(PacketDecoder.class).authenticated();
-								received.add(packet);
+								received.add(packet instanceof PacketFrame frame ? frame.snapshot() : packet);
 							}
 						}
 					});

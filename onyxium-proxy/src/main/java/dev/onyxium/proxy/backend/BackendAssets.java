@@ -9,8 +9,8 @@ import java.util.zip.CRC32C;
 
 import com.github.luben.zstd.Zstd;
 
-import dev.onyxium.proxy.io.packet.Packet;
 import dev.onyxium.proxy.io.packet.PacketDecoder;
+import dev.onyxium.proxy.io.packet.PacketFrame;
 import dev.onyxium.proxy.io.packet.UnknownPacket;
 
 /// Track each registry across setup and live editor updates. A registry can span
@@ -50,14 +50,12 @@ final class BackendAssets {
 		};
 	}
 
-	void record(Packet packet, boolean switching) {
-		if (!(packet instanceof UnknownPacket frame))
-			return;
+	void record(PacketFrame frame, boolean switching) {
 		int id = frame.id();
 		if (id == SwitchSetup.WORLD_LOAD_FINISHED)
 			loaded = true;
 		if (isRegistry(id)) {
-			frame.updateChecksum(checksums.computeIfAbsent(id, ignored -> new CRC32C()));
+			checksums.computeIfAbsent(id, ignored -> new CRC32C()).update(frame.content().nioBuffer());
 		}
 		else if (loaded && (id == CommonAssets.INITIALIZE || id == CommonAssets.REMOVE)) {
 			common.edited(frame);
@@ -66,10 +64,10 @@ final class BackendAssets {
 			return;
 		revision++;
 		if (switching) {
-			pendingBytes += 8 + frame.payloadSize();
+			pendingBytes += frame.content().readableBytes();
 			if (pendingBytes > MAX_PENDING_BYTES)
 				throw new IllegalStateException("Backend asset setup exceeds the switch buffer");
-			pending.add(frame);
+			pending.add(frame.snapshot());
 		}
 	}
 
