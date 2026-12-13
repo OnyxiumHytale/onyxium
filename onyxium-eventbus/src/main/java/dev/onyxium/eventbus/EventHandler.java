@@ -43,10 +43,17 @@ public final class EventHandler<T extends Event> {
 	/// @param event the event to deliver
 	/// @throws RuntimeException if a cancellable event listener fails
 	public void dispatch(T event) {
-		var snapshot = registrations;
-
-		for (var subscriber : snapshot)
-			subscriber.scope.run(() -> invoke(subscriber.registration, event));
+		var decision = event instanceof DecisionEvent mutable ? mutable : null;
+		if (decision != null)
+			decision.beginDispatch();
+		try {
+			for (var subscriber : registrations)
+				subscriber.scope.run(() -> invoke(subscriber.registration, event));
+		}
+		finally {
+			if (decision != null)
+				decision.endDispatch();
+		}
 	}
 
 	private void invoke(EventRegistration registration, T event) {

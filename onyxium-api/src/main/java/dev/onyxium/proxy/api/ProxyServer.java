@@ -22,7 +22,8 @@ import dev.onyxium.proxy.api.service.ServiceRegistry;
 /// * Incoming chat and commands run in order on virtual threads per player.
 ///   A slow command delays that player's next command while gameplay continues.
 /// * Login and backend access checks run on virtual threads. The connection
-///   waits for the decision. Apply cancellations and changes before returning.
+///   waits for the decision. Change cancellable events inside the listener.
+///   A later change or a change from another thread throws [IllegalStateException].
 /// * Join, backend connection, kick and disconnect notifications run in session
 ///   order on a separate chain. A command or access check can overlap them.
 ///   Use the backend on the event when recording where a player has been.

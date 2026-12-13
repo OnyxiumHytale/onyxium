@@ -83,6 +83,7 @@ public final class BackendPreConnectEvent extends CancellableConnectionEvent {
 	///
 	/// @param hud the loading screen, or `null` to restore Hytale's fade
 	public void setTransitionHud(@Nullable CustomHud hud) {
+		requireDispatchThread();
 		transitionHud = hud;
 	}
 

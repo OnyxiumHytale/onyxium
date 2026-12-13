@@ -4,13 +4,11 @@ import java.util.Objects;
 
 import org.jetbrains.annotations.NotNull;
 
-import dev.onyxium.eventbus.CancellableEvent;
+import dev.onyxium.eventbus.DecisionEvent;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 
 /// A login or backend connection that a listener can deny with a reason.
-public abstract class CancellableConnectionEvent implements CancellableEvent {
-
-	private boolean cancelled;
+public abstract class CancellableConnectionEvent extends DecisionEvent {
 
 	private FormattedMessage cancelledMessage = FormattedMessage.text("Connection blocked");
 
@@ -28,17 +26,8 @@ public abstract class CancellableConnectionEvent implements CancellableEvent {
 	}
 
 	public void setFormattedMessage(@NotNull FormattedMessage message) {
+		requireDispatchThread();
 		cancelledMessage = Objects.requireNonNull(message, "message");
-	}
-
-	@Override
-	public boolean isCancelled() {
-		return cancelled;
-	}
-
-	@Override
-	public void setCancelled(boolean cancelled) {
-		this.cancelled = cancelled;
 	}
 
 }

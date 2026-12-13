@@ -9,6 +9,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /// Higher priorities run first. Dispatch uses a snapshot of the subscribers.
 public final class EventBus {
 
+	private static final EventHandler<Event> EMPTY = new EventHandler<>();
+
 	private final Map<Class<? extends Event>, EventHandler<? extends Event>> eventMap = new ConcurrentHashMap<>();
 
 	private final ScopedValue<Object> currentOwner = ScopedValue.newInstance();
@@ -93,19 +95,14 @@ public final class EventBus {
 		return (EventHandler<T>) this.eventMap.get(eventClass);
 	}
 
-	/// Delivers the event on the calling thread. Does nothing if its exact class has
-	/// no subscribers. Only failures during cancellable events propagate to the caller.
+	/// Delivers the event on the calling thread. A [DecisionEvent] is final after
+	/// posting, even when its exact class has no subscribers.
 	///
 	/// @param event the event to deliver
-	/// @throws RuntimeException if a subscriber throws, wrapping the cause
+	/// @throws IllegalStateException if the same decision is posted twice
+	/// @throws RuntimeException if a cancellable event listener fails
 	public <T extends Event> void postEvent(T event) {
-		var handler = eventMap.get(event.getClass());
-
-		if (handler == null) {
-			return;
-		}
-
-		dispatch(handler, event);
+		dispatch(eventMap.getOrDefault(event.getClass(), EMPTY), event);
 	}
 
 	@SuppressWarnings("unchecked")

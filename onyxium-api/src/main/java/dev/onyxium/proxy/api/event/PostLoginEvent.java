@@ -34,6 +34,7 @@ public final class PostLoginEvent extends CancellableConnectionEvent {
 	/// and attempts cancelled by [BackendPreConnectEvent] fall through to the
 	/// configured list. An explicit kick from a login backend ends the connection.
 	public void setInitialBackend(@Nullable String name) {
+		requireDispatchThread();
 		initialBackend = name;
 	}
 
