@@ -2,6 +2,7 @@ package dev.onyxium.proxy.io;
 
 import java.net.InetSocketAddress;
 import java.security.GeneralSecurityException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -86,11 +87,13 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	private volatile EventLoopGroup eventLoopGroup;
 
-	private Channel channel;
+	private final List<Channel> listeners = new ArrayList<>();
+
+	private volatile InetSocketAddress boundAddress;
 
 	private EventLoopMonitor monitor;
 
-	ChannelGroup connections;
+	private ChannelGroup connections;
 
 	private volatile boolean running;
 
@@ -160,7 +163,7 @@ public final class NettyNetworkManager implements NetworkManager {
 	}
 
 	public InetSocketAddress boundAddress() {
-		return channel == null ? networkInfo.bindAddress() : (InetSocketAddress) channel.localAddress();
+		return Objects.requireNonNullElse(boundAddress, networkInfo.bindAddress());
 	}
 
 	@Override
@@ -186,10 +189,10 @@ public final class NettyNetworkManager implements NetworkManager {
 		var backend = backends.get(Objects.requireNonNull(name, "name"));
 		if (!running || backend == null || backendConnector == null)
 			return CompletableFuture.completedStage(false);
-		var listener = channel;
-		if (listener == null)
+		var group = eventLoopGroup;
+		if (group == null)
 			return CompletableFuture.completedStage(false);
-		return backendConnector.checkAvailability(backend, listener.eventLoop());
+		return backendConnector.checkAvailability(backend, group.next());
 	}
 
 	public void start(ProxyServer proxy) throws LifecycleException {
@@ -211,58 +214,63 @@ public final class NettyNetworkManager implements NetworkManager {
 			if (onAuthenticated == null)
 				backendConnector = new BackendConnector(initialBackends, tokens,
 						PluginManager.pluginJars(proxy.pluginService()));
-			this.channel = new Bootstrap().group(this.eventLoopGroup)
+			var binding = new Bootstrap().group(eventLoopGroup)
 				.channel(NioDatagramChannel.class)
 				.option(ChannelOption.SO_REUSEADDR, true)
+				.option(ChannelOption.AUTO_READ, false)
 				.handler(createCodec(proxy))
-				.bind(this.networkInfo.bindAddress())
-				.sync()
-				.channel();
-
+				.bind(networkInfo.bindAddress());
+			listeners.add(binding.channel());
+			var channel = binding.sync().channel();
+			boundAddress = (InetSocketAddress) channel.localAddress();
 			monitor = new EventLoopMonitor(channel);
-			this.running = true;
-			LOGGER.info("Listening on {} (ALPN: {})", this.networkInfo.bindAddress(),
-					String.join(", ", this.networkInfo.applicationProtocols()));
-		}
-		catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			shutdownEventLoopGroup();
 
-			throw new LifecycleException("Interrupted while binding to " + this.networkInfo.bindAddress(), e);
+			// Accept connections only once every socket and codec is ready.
+			running = true;
+			listeners.forEach(listener -> listener.config().setAutoRead(true));
+			LOGGER.info("Listening on {} (ALPN: {})", boundAddress,
+					String.join(", ", networkInfo.applicationProtocols()));
 		}
-		catch (Exception e) {
-			shutdownEventLoopGroup();
-
-			throw new LifecycleException("Failed to start the listener on " + this.networkInfo.bindAddress(), e);
+		catch (Exception | Error failure) {
+			try {
+				closeResources();
+			}
+			catch (RuntimeException cleanup) {
+				failure.addSuppressed(cleanup);
+			}
+			if (failure instanceof InterruptedException)
+				Thread.currentThread().interrupt();
+			if (failure instanceof Error error)
+				throw error;
+			throw new LifecycleException("Failed to start the listener on " + networkInfo.bindAddress(), failure);
 		}
 	}
 
-	/// Console shutdown and the JVM hook can arrive together; cleanup must finish only
-	/// once.
+	/// Console shutdown and the JVM hook can arrive together. Clean up only once.
 	public synchronized void stop() {
-		if (!this.running) {
-			return;
-		}
-
-		this.running = false;
-		// QUIC close packets need the UDP listener to remain open until they are flushed.
-		this.connections.close().syncUninterruptibly();
-		this.channel.close().syncUninterruptibly();
-		this.channel = null;
-
-		shutdownEventLoopGroup();
+		if (running)
+			closeResources();
 	}
 
-	private void shutdownEventLoopGroup() {
+	/// Also handles a bind failure or interruption partway through startup.
+	private void closeResources() {
+		running = false;
+		// QUIC close packets need their parent sockets until they have been flushed.
+		if (connections != null)
+			connections.close().awaitUninterruptibly();
+		for (var listener : listeners)
+			listener.close().awaitUninterruptibly();
+		listeners.clear();
+		boundAddress = null;
 		if (backendConnector != null)
 			backendConnector.close();
-		if (this.eventLoopGroup != null) {
-			this.eventLoopGroup.shutdownGracefully().syncUninterruptibly();
-			this.eventLoopGroup = null;
+		if (eventLoopGroup != null) {
+			eventLoopGroup.shutdownGracefully().syncUninterruptibly();
+			eventLoopGroup = null;
 		}
-		if (this.authentication != null) {
-			this.authentication.close();
-			this.authentication = null;
+		if (authentication != null) {
+			authentication.close();
+			authentication = null;
 		}
 	}
 
