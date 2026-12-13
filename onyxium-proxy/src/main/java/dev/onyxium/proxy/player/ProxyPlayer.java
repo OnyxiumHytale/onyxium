@@ -34,7 +34,7 @@ public final class ProxyPlayer implements Player {
 
 	private volatile BackendServer currentBackend;
 
-	private long backendSession;
+	private volatile long backendSession;
 
 	private String initialBackend;
 
@@ -104,20 +104,14 @@ public final class ProxyPlayer implements Player {
 		return initialBackend;
 	}
 
-	/// Publish the new backend and detach the previous session's editors together.
-	/// Schedule disconnects on their own event loops after releasing the lock.
+	/// Only the game's event loop changes the backend and its set of editors.
 	public void currentBackend(@Nullable BackendServer backend) {
-		List<ProxyPlayer> detached;
-		synchronized (editors) {
-			currentBackend = backend;
-			backendSession++;
-			if (editors.isEmpty())
-				return;
-			detached = List.copyOf(editors);
-			editors.clear();
-		}
+		backendSession++;
+		currentBackend = backend;
+		if (editors.isEmpty())
+			return;
 		var reason = FormattedMessage.text("Your game left this backend.");
-		for (var editor : detached) {
+		for (var editor : editors) {
 			try {
 				editor.disconnect(reason);
 			}
@@ -125,9 +119,10 @@ public final class ProxyPlayer implements Player {
 				// The editor's event loop has already stopped.
 			}
 		}
+		editors.clear();
 	}
 
-	/// Read on the event loop to detect even a round trip to the same destination.
+	/// Detect even a round trip to the same destination.
 	public long backendSession() {
 		return backendSession;
 	}
@@ -158,21 +153,45 @@ public final class ProxyPlayer implements Player {
 		});
 	}
 
-	/// Called on the editor's event loop. A backend change must see this editor
-	/// if it has already been pinned to the departing session.
-	public boolean attachEditor(ProxyPlayer editor) {
-		synchronized (editors) {
-			if (!active() || currentBackend == null || !editor.active())
-				return false;
-			editor.currentBackend = currentBackend;
+	/// Register on the game's loop and resume authentication on the editor's loop.
+	/// Both run inline when the two connections share a listener.
+	public void attachEditor(ProxyPlayer editor, Consumer<Boolean> complete) {
+		editor.connection.onClose(() -> onEventLoop(() -> editors.remove(editor)));
+		if (!onEventLoop(() -> registerEditor(editor, complete)))
+			complete.accept(false);
+	}
+
+	private void registerEditor(ProxyPlayer editor, Consumer<Boolean> complete) {
+		var backend = active() ? currentBackend : null;
+		var session = backendSession;
+		if (backend != null && editor.active())
 			editors.add(editor);
-		}
-		editor.connection.onClose(() -> {
-			synchronized (editors) {
-				editors.remove(editor);
+
+		if (!editor.onEventLoop(() -> {
+			// The game may have switched while the editor was waiting to resume.
+			if (backend == null || session != backendSession || !active() || !editor.active()) {
+				complete.accept(false);
+				return;
 			}
-		});
-		return true;
+			editor.currentBackend = backend;
+			complete.accept(true);
+		}))
+			editors.remove(editor);
+	}
+
+	private boolean onEventLoop(Runnable task) {
+		var loop = connection.eventLoop();
+		if (loop.inEventLoop()) {
+			task.run();
+			return true;
+		}
+		try {
+			loop.execute(task);
+			return true;
+		}
+		catch (RejectedExecutionException ignored) {
+			return false;
+		}
 	}
 
 	@Override

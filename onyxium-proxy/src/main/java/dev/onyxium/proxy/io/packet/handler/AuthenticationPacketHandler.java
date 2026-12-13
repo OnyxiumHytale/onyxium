@@ -135,19 +135,17 @@ public final class AuthenticationPacketHandler extends GenericPacketHandler {
 			return;
 		}
 		var player = new ProxyPlayer(connection, identity, connect, login.proxy());
+		state = State.CHECKING_LOGIN;
 		// The editor authenticates separately with the same UUID as its game session.
 		if (connect.clientType() == ClientType.EDITOR) {
 			var owner = login.players().player(identity.uniqueId()).orElse(null);
-			if (owner == null || !owner.attachEditor(player)) {
-				connection.disconnect(FormattedMessage.text("Join a backend before opening the asset editor."),
-						DisconnectErrorCode.AUTH_FAILED);
-				return;
-			}
-			forward(player);
+			if (owner == null)
+				editorAttached(player, false);
+			else
+				owner.attachEditor(player, attached -> editorAttached(player, attached));
 			return;
 		}
 
-		state = State.CHECKING_LOGIN;
 		var event = new PostLoginEvent(player);
 		connection.runPlugin(() -> login.proxy().eventBus().postEvent(event), () -> {
 			if (event.isCancelled()) {
@@ -162,6 +160,17 @@ public final class AuthenticationPacketHandler extends GenericPacketHandler {
 			}
 			forward(player);
 		});
+	}
+
+	private void editorAttached(ProxyPlayer editor, boolean attached) {
+		if (state != State.CHECKING_LOGIN || !connection.active())
+			return;
+		if (!attached) {
+			connection.disconnect(FormattedMessage.text("Join a backend before opening the asset editor."),
+					DisconnectErrorCode.AUTH_FAILED);
+			return;
+		}
+		forward(editor);
 	}
 
 	private void forward(ProxyPlayer player) {
