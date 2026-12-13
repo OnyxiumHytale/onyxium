@@ -99,7 +99,7 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	private volatile InetSocketAddress boundAddress;
 
-	private EventLoopMonitor monitor;
+	private volatile List<EventLoopMonitor> monitors = List.of();
 
 	private ChannelGroup connections;
 
@@ -197,7 +197,7 @@ public final class NettyNetworkManager implements NetworkManager {
 		if (!running)
 			return Optional.empty();
 		var assets = backendConnector == null ? new NetworkMetrics.AssetQueue(0, 0, 0) : backendConnector.assetQueue();
-		return Optional.of(monitor.snapshot(assets));
+		return Optional.of(EventLoopMonitor.snapshot(monitors, connections, assets));
 	}
 
 	public CompletionStage<Boolean> isBackendAvailable(String name) {
@@ -230,7 +230,7 @@ public final class NettyNetworkManager implements NetworkManager {
 				backendConnector = new BackendConnector(initialBackends, tokens,
 						PluginManager.pluginJars(proxy.pluginService()));
 			bindListeners(proxy, count);
-			monitor = new EventLoopMonitor(listeners.getFirst());
+			monitors = listeners.stream().map(EventLoopMonitor::new).toList();
 
 			// Accept connections only once every socket and codec is ready.
 			running = true;
@@ -268,6 +268,7 @@ public final class NettyNetworkManager implements NetworkManager {
 		for (var listener : listeners)
 			listener.close().awaitUninterruptibly();
 		listeners.clear();
+		monitors = List.of();
 		boundAddress = null;
 		if (backendConnector != null)
 			backendConnector.close();

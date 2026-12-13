@@ -127,6 +127,8 @@ public class ForwardingIntegrationTest {
 		var welcome = (UnknownPacket) received.poll(10, TimeUnit.SECONDS);
 		assertNotNull(welcome);
 		assertArrayEquals(frame(1000, new byte[] { 9, 8, 7 }), welcome.bytes());
+		var loops = proxy.metrics().orElseThrow().loops();
+		assertThat(loops.stream().mapToInt(loop -> loop.connections()).sum()).isEqualTo(1);
 		game.writeAndFlush(new UnknownPacket(frame(1001, new byte[] { 1, 2, 3 }))).sync();
 		var echo = (UnknownPacket) received.poll(10, TimeUnit.SECONDS);
 		assertNotNull(echo);
@@ -230,6 +232,7 @@ public class ForwardingIntegrationTest {
 		server.console().read(new BufferedReader(new StringReader("onyxium stop")));
 
 		assertThat(server.networkManager().running()).isFalse();
+		assertThat(proxy.metrics()).isEmpty();
 		assertThat(game.parent().closeFuture().await(10, TimeUnit.SECONDS)).isTrue();
 		assertThat(backend.closeFuture().await(10, TimeUnit.SECONDS)).isTrue();
 		assertThat(server.players()).isEmpty();

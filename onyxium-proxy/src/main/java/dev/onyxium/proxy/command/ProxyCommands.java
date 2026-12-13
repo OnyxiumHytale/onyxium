@@ -30,6 +30,12 @@ public final class ProxyCommands {
 			source.sendMessage(String.format(Locale.ROOT,
 					"Event loop delay %.2f ms (peak %.2f ms), %d pending tasks. Asset jobs %d active, %d queued, %d rejected.",
 					sample.delayMillis(), sample.peakDelayMillis(), sample.pendingTasks(), assets.active(), assets.queued(), assets.rejected()));
+			var index = 1;
+			for (var loop : sample.loops()) {
+				source.sendMessage(String.format(Locale.ROOT,
+						"Loop %d, %d connections, delay %.2f ms (peak %.2f ms), %d pending tasks.",
+						index++, loop.connections(), loop.delayMillis(), loop.peakDelayMillis(), loop.pendingTasks()));
+			}
 		}, () -> source.sendMessage("Network metrics are unavailable."));
 	}
 

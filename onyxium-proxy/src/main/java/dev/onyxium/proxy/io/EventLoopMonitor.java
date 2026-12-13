@@ -1,9 +1,14 @@
 package dev.onyxium.proxy.io;
 
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import io.netty.channel.Channel;
+import io.netty.channel.EventLoop;
 import io.netty.channel.SingleThreadEventLoop;
+import io.netty.channel.group.ChannelGroup;
 
 import dev.onyxium.proxy.api.network.NetworkMetrics;
 
@@ -33,12 +38,33 @@ final class EventLoopMonitor {
 		sample = new Sample(now + INTERVAL, delay, Math.max(delay, sample.peak()));
 	}
 
-	/// A console query must still report a stall while the loop is busy.
-	NetworkMetrics snapshot(NetworkMetrics.AssetQueue assets) {
+	/// Count connections only on request. Reading the samples must not wait for
+	/// the network threads, especially when one of them has stalled.
+	static NetworkMetrics snapshot(List<EventLoopMonitor> monitors, ChannelGroup connections,
+			NetworkMetrics.AssetQueue assets) {
+		var counts = new IdentityHashMap<EventLoop, Integer>();
+		for (var channel : connections)
+			counts.merge(channel.eventLoop(), 1, Integer::sum);
+
+		var loops = new ArrayList<NetworkMetrics.Loop>(monitors.size());
+		var delay = 0.0;
+		var peak = 0.0;
+		var pending = 0;
+		for (var monitor : monitors) {
+			var sample = monitor.sample(counts.getOrDefault(monitor.loop, 0));
+			loops.add(sample);
+			delay = Math.max(delay, sample.delayMillis());
+			peak = Math.max(peak, sample.peakDelayMillis());
+			pending += sample.pendingTasks();
+		}
+		return new NetworkMetrics(delay, peak, pending, assets, loops);
+	}
+
+	private NetworkMetrics.Loop sample(int connections) {
 		var current = sample;
 		var delay = Math.max(current.delay(), System.nanoTime() - current.due());
-		return new NetworkMetrics(delay / 1_000_000.0, Math.max(delay, current.peak()) / 1_000_000.0,
-				loop.pendingTasks(), assets);
+		return new NetworkMetrics.Loop(connections, delay / 1_000_000.0, Math.max(delay, current.peak()) / 1_000_000.0,
+				loop.pendingTasks());
 	}
 
 }

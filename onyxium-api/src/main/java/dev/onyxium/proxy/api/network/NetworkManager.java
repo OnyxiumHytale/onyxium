@@ -11,7 +11,7 @@ public interface NetworkManager {
 
 	boolean running();
 
-	/// Returns the latest sample without waiting for the network thread.
+	/// Returns the latest sample without waiting for any network event loop.
 	/// Empty while the listener is stopped or monitoring is unavailable.
 	default Optional<NetworkMetrics> metrics() {
 		return Optional.empty();
