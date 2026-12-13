@@ -84,7 +84,7 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	private BackendConnector backendConnector;
 
-	private EventLoopGroup eventLoopGroup;
+	private volatile EventLoopGroup eventLoopGroup;
 
 	private Channel channel;
 
@@ -138,6 +138,21 @@ public final class NettyNetworkManager implements NetworkManager {
 			return false;
 		backends = Collections.unmodifiableMap(updated);
 		return true;
+	}
+
+	/// Check before taking the lifecycle lock. Shutdown holds it while waiting
+	/// for the network loops to terminate, even after running() becomes false.
+	public static void requireOffEventLoop(ProxyServer proxy) {
+		if (!(proxy.networkManager() instanceof NettyNetworkManager network))
+			return;
+		var group = network.eventLoopGroup;
+		if (group == null)
+			return;
+		for (var loop : group) {
+			if (loop.inEventLoop())
+				throw new IllegalStateException(
+						"Proxy and plugin lifecycle changes cannot run on a network event loop");
+		}
 	}
 
 	public PlayerRegistry players() {

@@ -58,7 +58,7 @@ public interface ProxyServer {
 
 	/// Stops the proxy and waits for network, authentication, and plugin cleanup.
 	/// Concurrent callers wait for the same cleanup to finish.
-	/// Call from outside network event loops and plugin lifecycle callbacks.
+	/// Throws [IllegalStateException] on a network event loop or during a plugin lifecycle callback.
 	void shutdown();
 
 	/// Read-only snapshot of configured and runtime destinations, in registration order.

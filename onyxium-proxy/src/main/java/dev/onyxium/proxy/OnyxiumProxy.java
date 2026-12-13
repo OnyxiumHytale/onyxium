@@ -152,6 +152,7 @@ public final class OnyxiumProxy implements ProxyServer, Lifecycle {
 	/// returning early could let the JVM exit while plugins are still disabling.
 	@Override
 	public void shutdown() {
+		NettyNetworkManager.requireOffEventLoop(this);
 		synchronized (pluginManager) {
 			if (shutdownStarted) {
 				return;

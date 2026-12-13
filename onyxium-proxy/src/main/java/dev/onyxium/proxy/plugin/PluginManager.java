@@ -12,6 +12,7 @@ import dev.onyxium.proxy.api.plugin.PluginManifest;
 import dev.onyxium.proxy.api.plugin.PluginService;
 import dev.onyxium.proxy.api.scheduler.TaskScheduler;
 import dev.onyxium.proxy.api.service.ServiceRegistry;
+import dev.onyxium.proxy.io.NettyNetworkManager;
 import dev.onyxium.proxy.lifecycle.Lifecycle;
 import dev.onyxium.proxy.lifecycle.LifecycleException;
 
@@ -187,7 +188,12 @@ public final class PluginManager implements PluginService, Lifecycle {
 	}
 
 	@Override
-	public synchronized void enable(String id) {
+	public void enable(String id) {
+		NettyNetworkManager.requireOffEventLoop(proxy);
+		enablePlugin(id);
+	}
+
+	private synchronized void enablePlugin(String id) {
 		requirePhase(Phase.RUNNING);
 		var registration = requireLoaded(id);
 		if (registration.enabled) {
@@ -214,7 +220,12 @@ public final class PluginManager implements PluginService, Lifecycle {
 	}
 
 	@Override
-	public synchronized void disable(String id) {
+	public void disable(String id) {
+		NettyNetworkManager.requireOffEventLoop(proxy);
+		disablePlugin(id);
+	}
+
+	private synchronized void disablePlugin(String id) {
 		requirePhase(Phase.RUNNING);
 		var registration = requireLoaded(id);
 		if (!registration.enabled) {
