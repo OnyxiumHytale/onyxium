@@ -13,7 +13,7 @@ public final class QuicConnectionInitializer extends ChannelInitializer<QuicChan
 
 	private final LoginContext login;
 
-	ChannelGroup connections;
+	private final ChannelGroup connections;
 
 	public QuicConnectionInitializer(LoginContext login, ChannelGroup connections) {
 		this.login = login;

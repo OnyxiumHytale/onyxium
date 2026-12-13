@@ -60,6 +60,8 @@ public final class ProxyConfiguration extends OkaeriConfig {
 
 	public static final class Listener extends OkaeriConfig {
 
+		public static final int MAX_EVENT_LOOPS = 64;
+
 		@Comment("0.0.0.0 binds all IPv4 interfaces.")
 		@NotBlank
 		@NotNull
@@ -75,7 +77,7 @@ public final class ProxyConfiguration extends OkaeriConfig {
 				"0 selects up to four based on available processors. Use 1 to disable port sharing." })
 		@CustomKey("event-loops")
 		@Min(0)
-		@Max(64)
+		@Max(MAX_EVENT_LOOPS)
 		@NotNull
 		public Integer eventLoops = 0;
 

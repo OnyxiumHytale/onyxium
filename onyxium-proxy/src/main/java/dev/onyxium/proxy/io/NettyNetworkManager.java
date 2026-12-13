@@ -1,6 +1,9 @@
 package dev.onyxium.proxy.io;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.StandardSocketOptions;
+import java.nio.channels.DatagramChannel;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -16,16 +19,19 @@ import java.util.function.Consumer;
 
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
-import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelOption;
+import io.netty.channel.EventLoop;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.group.ChannelGroup;
 import io.netty.channel.group.DefaultChannelGroup;
 import io.netty.channel.nio.NioIoHandler;
+import io.netty.channel.socket.nio.NioChannelOption;
 import io.netty.channel.socket.nio.NioDatagramChannel;
 import io.netty.handler.codec.quic.InsecureQuicTokenHandler;
+import io.netty.handler.codec.quic.QuicCodecDispatcher;
 import io.netty.handler.codec.quic.QuicCongestionControlAlgorithm;
+import io.netty.handler.codec.quic.QuicConnectionIdGenerator;
 import io.netty.handler.codec.quic.QuicServerCodecBuilder;
 import io.netty.handler.codec.quic.QuicSslContext;
 import io.netty.handler.codec.quic.QuicSslContextBuilder;
@@ -65,6 +71,8 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	private final NetworkInfo networkInfo;
 
+	private final int configuredLoops;
+
 	private final PlayerRegistry players = new PlayerRegistry();
 
 	private final AuthenticationService providedAuthentication;
@@ -99,6 +107,7 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	public NettyNetworkManager(ProxyConfiguration configuration, AuthConfiguration authenticationConfiguration) {
 		networkInfo = NetworkInfo.of(configuration.bindAddress());
+		configuredLoops = configuration.listener.eventLoops;
 		this.authenticationConfiguration = Objects.requireNonNull(authenticationConfiguration,
 				"authenticationConfiguration");
 		backends = configuration.backendServers();
@@ -111,7 +120,13 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	public NettyNetworkManager(InetSocketAddress bindAddress, AuthenticationService authentication, String password,
 			Consumer<ProxyPlayer> onAuthenticated) {
+		this(bindAddress, 0, authentication, password, onAuthenticated);
+	}
+
+	public NettyNetworkManager(InetSocketAddress bindAddress, int eventLoops, AuthenticationService authentication,
+			String password, Consumer<ProxyPlayer> onAuthenticated) {
 		this.networkInfo = NetworkInfo.of(Objects.requireNonNull(bindAddress, "bindAddress"));
+		this.configuredLoops = eventLoops;
 		this.providedAuthentication = Objects.requireNonNull(authentication, "authentication");
 		this.authenticationConfiguration = null;
 		this.backends = Map.of();
@@ -208,28 +223,20 @@ public final class NettyNetworkManager implements NetworkManager {
 		try {
 			this.authentication = providedAuthentication != null ? providedAuthentication
 					: new HytaleAuthenticationService(authenticationConfiguration);
-			// All QUIC connections on this UDP listener inherit its event loop.
-			this.eventLoopGroup = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
+			var count = listenerCount();
+			this.eventLoopGroup = new MultiThreadIoEventLoopGroup(count, NioIoHandler.newFactory());
 			this.connections = new DefaultChannelGroup(ImmediateEventExecutor.INSTANCE, true);
 			if (onAuthenticated == null)
 				backendConnector = new BackendConnector(initialBackends, tokens,
 						PluginManager.pluginJars(proxy.pluginService()));
-			var binding = new Bootstrap().group(eventLoopGroup)
-				.channel(NioDatagramChannel.class)
-				.option(ChannelOption.SO_REUSEADDR, true)
-				.option(ChannelOption.AUTO_READ, false)
-				.handler(createCodec(proxy))
-				.bind(networkInfo.bindAddress());
-			listeners.add(binding.channel());
-			var channel = binding.sync().channel();
-			boundAddress = (InetSocketAddress) channel.localAddress();
-			monitor = new EventLoopMonitor(channel);
+			bindListeners(proxy, count);
+			monitor = new EventLoopMonitor(listeners.getFirst());
 
 			// Accept connections only once every socket and codec is ready.
 			running = true;
 			listeners.forEach(listener -> listener.config().setAutoRead(true));
-			LOGGER.info("Listening on {} (ALPN: {})", boundAddress,
-					String.join(", ", networkInfo.applicationProtocols()));
+			LOGGER.info("Listening on {} with {} {} (ALPN: {})", boundAddress, count,
+					count == 1 ? "event loop" : "event loops", String.join(", ", networkInfo.applicationProtocols()));
 		}
 		catch (Exception | Error failure) {
 			try {
@@ -274,7 +281,57 @@ public final class NettyNetworkManager implements NetworkManager {
 		}
 	}
 
-	private ChannelHandler createCodec(ProxyServer proxy) throws GeneralSecurityException {
+	private int listenerCount() {
+		if (configuredLoops < 0 || configuredLoops > ProxyConfiguration.Listener.MAX_EVENT_LOOPS)
+			throw new IllegalArgumentException("Invalid listener event loop count: " + configuredLoops);
+		var count = configuredLoops == 0 ? Math.min(4, Runtime.getRuntime().availableProcessors()) : configuredLoops;
+		if (count == 1)
+			return 1;
+		// Check the actual NIO provider before allocating extra threads.
+		try (var socket = DatagramChannel.open()) {
+			socket.setOption(StandardSocketOptions.SO_REUSEPORT, true);
+			return count;
+		}
+		catch (UnsupportedOperationException | IOException unavailable) {
+			LOGGER.warn("UDP port sharing is unavailable. Using one event loop.");
+			return 1;
+		}
+	}
+
+	/// Each QUIC connection inherits its UDP socket's event loop. The dispatcher
+	/// routes established connections back to their codec if the source port changes.
+	private void bindListeners(ProxyServer proxy, int count) throws GeneralSecurityException, InterruptedException {
+		var codec = serverCodec(proxy);
+		var bootstrap = new Bootstrap().channel(NioDatagramChannel.class).option(ChannelOption.AUTO_READ, false);
+		if (count == 1) {
+			bootstrap.option(ChannelOption.SO_REUSEADDR, true).handler(codec.build());
+		}
+		else {
+			bootstrap.option(NioChannelOption.of(StandardSocketOptions.SO_REUSEPORT), true);
+			bootstrap.handler(new QuicCodecDispatcher() {
+				@Override
+				protected void initChannel(Channel channel, int length, QuicConnectionIdGenerator generator) {
+					channel.pipeline()
+						.addLast(codec.clone()
+							.localConnectionIdLength(length)
+							.connectionIdAddressGenerator(generator)
+							.build());
+				}
+			});
+		}
+
+		var address = networkInfo.bindAddress();
+		for (var loop : eventLoopGroup) {
+			var binding = bootstrap.clone((EventLoop) loop).bind(address);
+			listeners.add(binding.channel());
+			var listener = binding.sync().channel();
+			// When binding to port zero the first socket selects the port for the rest.
+			address = (InetSocketAddress) listener.localAddress();
+		}
+		boundAddress = address;
+	}
+
+	private QuicServerCodecBuilder serverCodec(ProxyServer proxy) throws GeneralSecurityException {
 		return new QuicServerCodecBuilder().sslContext(createSslContext())
 			.tokenHandler(InsecureQuicTokenHandler.INSTANCE)
 			.congestionControlAlgorithm(QuicCongestionControlAlgorithm.BBR)
@@ -292,8 +349,7 @@ public final class NettyNetworkManager implements NetworkManager {
 							onAuthenticated == null ? player -> backendConnector.connect(player, proxy)
 									: onAuthenticated),
 					connections))
-			.streamHandler(new QuicStreamInitializer())
-			.build();
+			.streamHandler(new QuicStreamInitializer());
 	}
 
 	private QuicSslContext createSslContext() throws GeneralSecurityException {
