@@ -104,13 +104,27 @@ public final class ProxyPlayer implements Player {
 		return initialBackend;
 	}
 
-	/// Editors belong to the backend where they opened. Never send edits to a new world.
-	public void currentBackend(BackendServer backend) {
-		for (var editor : editors)
-			editor.disconnect(FormattedMessage.text("Your game left this backend."));
-		editors.clear();
-		currentBackend = backend;
-		backendSession++;
+	/// Publish the new backend and detach the previous session's editors together.
+	/// Schedule disconnects on their own event loops after releasing the lock.
+	public void currentBackend(@Nullable BackendServer backend) {
+		List<ProxyPlayer> detached;
+		synchronized (editors) {
+			currentBackend = backend;
+			backendSession++;
+			if (editors.isEmpty())
+				return;
+			detached = List.copyOf(editors);
+			editors.clear();
+		}
+		var reason = FormattedMessage.text("Your game left this backend.");
+		for (var editor : detached) {
+			try {
+				editor.disconnect(reason);
+			}
+			catch (RejectedExecutionException ignored) {
+				// The editor's event loop has already stopped.
+			}
+		}
 	}
 
 	/// Read on the event loop to detect even a round trip to the same destination.
@@ -144,14 +158,20 @@ public final class ProxyPlayer implements Player {
 		});
 	}
 
-	/// Both connections share the proxy listener's event loop. Pin the editor to
-	/// the authenticated player's destination without taking another player slot.
+	/// Called on the editor's event loop. A backend change must see this editor
+	/// if it has already been pinned to the departing session.
 	public boolean attachEditor(ProxyPlayer editor) {
-		if (!active() || currentBackend == null)
-			return false;
-		editor.currentBackend = currentBackend;
-		editors.add(editor);
-		editor.connection.onClose(() -> editors.remove(editor));
+		synchronized (editors) {
+			if (!active() || currentBackend == null || !editor.active())
+				return false;
+			editor.currentBackend = currentBackend;
+			editors.add(editor);
+		}
+		editor.connection.onClose(() -> {
+			synchronized (editors) {
+				editors.remove(editor);
+			}
+		});
 		return true;
 	}
 

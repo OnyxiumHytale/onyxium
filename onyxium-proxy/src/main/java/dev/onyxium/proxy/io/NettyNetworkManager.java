@@ -190,8 +190,7 @@ public final class NettyNetworkManager implements NetworkManager {
 		try {
 			this.authentication = providedAuthentication != null ? providedAuthentication
 					: new HytaleAuthenticationService(authenticationConfiguration);
-			// QUIC connections inherit the UDP listener's loop. Editor attachment
-			// relies on the editor and game session sharing that loop.
+			// All QUIC connections on this UDP listener inherit its event loop.
 			this.eventLoopGroup = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
 			this.connections = new DefaultChannelGroup(ImmediateEventExecutor.INSTANCE, true);
 			if (onAuthenticated == null)
