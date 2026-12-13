@@ -71,6 +71,14 @@ public final class ProxyConfiguration extends OkaeriConfig {
 		@NotNull
 		public Integer port = 5520;
 
+		@Comment({ "Number of UDP listeners sharing this port (1-64).",
+				"0 selects up to four based on available processors. Use 1 to disable port sharing." })
+		@CustomKey("event-loops")
+		@Min(0)
+		@Max(64)
+		@NotNull
+		public Integer eventLoops = 0;
+
 		@Comment("Leave empty to disable the password challenge.")
 		@NotNull
 		public String password = "";
