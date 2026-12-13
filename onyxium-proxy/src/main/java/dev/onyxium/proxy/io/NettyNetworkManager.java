@@ -95,6 +95,8 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	private volatile EventLoopGroup eventLoopGroup;
 
+	private final Object shutdownLock = new Object();
+
 	private final List<Channel> listeners = new ArrayList<>();
 
 	private volatile InetSocketAddress boundAddress;
@@ -253,10 +255,13 @@ public final class NettyNetworkManager implements NetworkManager {
 		}
 	}
 
-	/// Console shutdown and the JVM hook can arrive together. Clean up only once.
-	public synchronized void stop() {
-		if (running)
-			closeResources();
+	/// Serialise concurrent stops separately from backend registration. A network
+	/// callback may still update the registry while we wait for its loop to exit.
+	public void stop() {
+		synchronized (shutdownLock) {
+			if (running)
+				closeResources();
+		}
 	}
 
 	/// Also handles a bind failure or interruption partway through startup.
