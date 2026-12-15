@@ -24,7 +24,8 @@ Onyxium is a Java 25 proxy for Hytale. Players authenticate once and keep their 
 
 - Use JDK 25 and the checked-in Gradle wrapper. Document Gradle commands first. Keep build, verification and publishing logic in Gradle. [Taskfile.yml](Taskfile.yml) offers optional shortcuts for one local proxy and one Hytale server.
 - Keep changes focused. Prefer simple implementations, avoid speculative abstractions and add synchronization only for a concrete concurrency requirement.
-- Use `var` for locals, explicit imports and `///` documentation for behaviour, ownership and constraints. Apply Spotless with `./gradlew spotlessApply` and check with `./gradlew lint`. Avoid middle dots and em dashes as separators.
+- Use `var` for locals and explicit imports. Document public API behaviour with `///`. Inside the implementation, comment only when the reason for a decision or the consequence of changing it would be hard to see from the code.
+- Apply Spotless with `./gradlew spotlessApply` and check with `./gradlew lint`. Avoid middle dots and em dashes as separators.
 - Match verification to the change. Use focused checks for the affected behaviour. Add regression tests where they provide real coverage. `./gradlew test` runs the suite and `./gradlew build` builds all modules, checks formatting and runs tests.
 - Preserve unrelated work, including untracked files. Keep work in progress uncommitted until requested. When committing, follow `git log --oneline` and use one concise, lower-case Conventional Commit per logical change.
 - Keep module `bin/` and `build/` outputs, local runtime data, credentials, Hytale binaries and assets out of Git. Preserve existing worlds, mods and configuration under `run/`.
