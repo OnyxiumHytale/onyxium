@@ -15,8 +15,8 @@
   <a href="build.gradle.kts"><img alt="Java 25" src="https://img.shields.io/badge/Java-25-c2410c?style=for-the-badge&amp;logo=openjdk&amp;logoColor=white&amp;labelColor=27272a"></a>
   <a href="gradle/wrapper/gradle-wrapper.properties"><img alt="Gradle 9.7.0" src="https://img.shields.io/badge/Gradle-9.7.0-c2410c?style=for-the-badge&amp;logo=gradle&amp;logoColor=white&amp;labelColor=27272a"></a>
   <a href="https://repo.onyxium.dev/snapshots/dev/onyxium/onyxium-api/"><img alt="Latest Onyxium API snapshot" src="https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Frepo.onyxium.dev%2Fsnapshots%2Fdev%2Fonyxium%2Fonyxium-api%2Fmaven-metadata.xml&amp;query=%2Fmetadata%2Fversioning%2Flatest&amp;label=API&amp;color=c2410c&amp;style=for-the-badge&amp;logo=apachemaven&amp;logoColor=white&amp;labelColor=27272a"></a>
-  <a href="https://github.com/oskarscot/onyxium/actions/workflows/build.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/oskarscot/onyxium/build.yml?branch=main&amp;style=for-the-badge&amp;label=Build&amp;labelColor=27272a"></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/oskarscot/onyxium?style=for-the-badge&amp;color=c2410c&amp;labelColor=27272a"></a>
+  <a href="https://github.com/OnyxiumHytale/onyxium/actions/workflows/build.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/OnyxiumHytale/onyxium/build.yml?branch=main&amp;style=for-the-badge&amp;label=Build&amp;labelColor=27272a"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/OnyxiumHytale/onyxium?style=for-the-badge&amp;color=c2410c&amp;labelColor=27272a"></a>
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@ Gradle runs the tests and formatting checks and writes each module's JARs to its
 | [Permissions](onyxium-permissions/) | `onyxium-permissions-<version>.jar` | Proxy's `plugins/` directory (optional) |
 | [Example](onyxium-example-plugin/) | `onyxium-example-plugin-<version>.jar` | Proxy's `plugins/` directory (optional) |
 
-Find all four JARs on [GitHub Releases](https://github.com/oskarscot/onyxium/releases). For a development build, open a successful [GitHub Actions run](https://github.com/oskarscot/onyxium/actions/workflows/build.yml?query=branch%3Amain) and download the archive under **Artifacts**.
+Find all four JARs on [GitHub Releases](https://github.com/OnyxiumHytale/onyxium/releases). For a development build, open a successful [GitHub Actions run](https://github.com/OnyxiumHytale/onyxium/actions/workflows/build.yml?query=branch%3Amain) and download the archive under **Artifacts**.
 
 Use the proxy JAR without the `-plain` suffix. Rename it to `onyxium-proxy.jar` and follow the [setup guide from step 2](https://docs.onyxium.dev/setting-up/#2-start-the-proxy-and-sign-in) to sign in and link your Hytale server. Keep the forwarding secret and `onyxium-auth.json` private.
 

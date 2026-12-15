@@ -18,7 +18,7 @@ tasks.javadoc {
 }
 
 val repository = if (version.toString().endsWith("-SNAPSHOT")) "snapshots" else "releases"
-val projectUrl = "https://github.com/oskarscot/onyxium"
+val projectUrl = "https://github.com/OnyxiumHytale/onyxium"
 
 publishing {
     publications.register<MavenPublication>("maven") {
@@ -42,7 +42,7 @@ publishing {
             scm {
                 url.set(projectUrl)
                 connection.set("scm:git:$projectUrl.git")
-                developerConnection.set("scm:git:ssh://git@github.com/oskarscot/onyxium.git")
+                developerConnection.set("scm:git:ssh://git@github.com/OnyxiumHytale/onyxium.git")
             }
         }
     }
