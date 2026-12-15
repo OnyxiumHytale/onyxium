@@ -41,8 +41,9 @@ public class ClientCertificateHandshakeTest {
 
 	@Before
 	public void startServer() {
-		this.networkManager = new NettyNetworkManager(BIND_ADDRESS, 1, new HytaleAuthenticationService(
-				new AuthConfiguration(AuthConfiguration.SESSION_SERVICE, "test", null, null)), null, player -> {
+		var auth = new AuthConfiguration(AuthConfiguration.SESSION_SERVICE, "test", null, null);
+		this.networkManager = new NettyNetworkManager(BIND_ADDRESS, 1, UdpTransport.NIO,
+				new HytaleAuthenticationService(auth), null, _ -> {
 				});
 		new OnyxiumProxy(this.networkManager).start();
 

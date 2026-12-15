@@ -59,7 +59,9 @@ import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
 import dev.onyxium.proxy.auth.AuthenticatedProfile;
 import dev.onyxium.proxy.auth.AuthenticationService;
+import dev.onyxium.proxy.config.ProxyConfiguration;
 import dev.onyxium.proxy.io.NettyNetworkManager;
+import dev.onyxium.proxy.io.UdpTransport;
 import dev.onyxium.proxy.io.packet.ClientType;
 import dev.onyxium.proxy.io.packet.Packet;
 import dev.onyxium.proxy.io.packet.PacketDecoder;
@@ -385,8 +387,7 @@ public class ForwardingIntegrationTest {
 			backends.add(new BackendServer("first", (InetSocketAddress) rejectingBackendSocket.localAddress()));
 		}
 		backends.add(new BackendServer("lobby", (InetSocketAddress) backendSocket.localAddress()));
-		var connector = new BackendConnector(backends.stream().map(BackendServer::name).toList(), tokens);
-		proxy = new NettyNetworkManager(new InetSocketAddress("127.0.0.1", 0), new AuthenticationService() {
+		var authentication = new AuthenticationService() {
 			@Override
 			public CompletionStage<Grant> requestGrant(Connect connect) {
 				return CompletableFuture.completedFuture(new Grant(profile, "client-grant", "proxy-identity"));
@@ -397,7 +398,12 @@ public class ForwardingIntegrationTest {
 					String server) {
 				return CompletableFuture.completedFuture("proxy-authenticated");
 			}
-		}, null, player -> connector.connect(player, server));
+		};
+		var transport = UdpTransport.select(ProxyConfiguration.Transport.AUTO);
+		var connector = new BackendConnector(backends.stream().map(BackendServer::name).toList(), tokens, List.of(),
+				transport);
+		proxy = new NettyNetworkManager(new InetSocketAddress("127.0.0.1", 0), 0, transport, authentication, null,
+				player -> connector.connect(player, server));
 		server = new OnyxiumProxy(proxy);
 		backends.forEach(server::registerBackend);
 		server.commandDispatcher().registerHandler(new PlayerCommands());

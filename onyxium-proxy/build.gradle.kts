@@ -13,10 +13,12 @@ abstract class MockitoAgentProvider : CommandLineArgumentProvider {
 
 val mockitoAgent = configurations.create("mockitoAgent")
 
-
-val quicNativePlatforms = listOf(
+val linuxPlatforms = listOf(
     "linux-x86_64",
     "linux-aarch_64",
+)
+
+val quicNativePlatforms = linuxPlatforms + listOf(
     "osx-x86_64",
     "osx-aarch_64",
     "windows-x86_64",
@@ -36,9 +38,13 @@ dependencies {
 
     implementation(platform(libs.netty.bom))
     implementation(libs.netty.transport)
+    implementation(libs.netty.epoll)
     implementation(libs.netty.handler)
     implementation(libs.netty.codec.quic)
 
+    linuxPlatforms.forEach { platform ->
+        runtimeOnly(variantOf(libs.netty.epoll.native) { classifier(platform) })
+    }
     quicNativePlatforms.forEach { platform ->
         runtimeOnly(variantOf(libs.netty.codec.quic.native) { classifier(platform) })
     }

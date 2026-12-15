@@ -22,7 +22,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
@@ -33,7 +32,6 @@ import io.netty.channel.EventLoop;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.socket.ChannelInputShutdownEvent;
 import io.netty.channel.socket.ChannelOutputShutdownEvent;
-import io.netty.channel.socket.nio.NioDatagramChannel;
 import io.netty.handler.codec.quic.QuicChannel;
 import io.netty.handler.codec.quic.QuicClientCodecBuilder;
 import io.netty.handler.codec.quic.QuicSslContext;
@@ -58,6 +56,7 @@ import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.network.NetworkMetrics;
 import dev.onyxium.proxy.api.ui.CustomHud;
 import dev.onyxium.proxy.io.QuicTransportParameters;
+import dev.onyxium.proxy.io.UdpTransport;
 import dev.onyxium.proxy.io.connection.DisconnectErrorCode;
 import dev.onyxium.proxy.io.connection.HytaleProtocolConnection;
 import dev.onyxium.proxy.io.packet.ClientType;
@@ -93,6 +92,8 @@ public final class BackendConnector implements AutoCloseable {
 	// UpdateVisibleHudComponents with a present, empty array.
 	private static final Packet HIDE_HUD = SwitchSetup.frame(VISIBLE_HUD_COMPONENTS, (byte) 1, (byte) 0);
 
+	private final UdpTransport transport;
+
 	private final List<String> initialServers;
 
 	private final PluginAssets pluginAssets;
@@ -113,12 +114,9 @@ public final class BackendConnector implements AutoCloseable {
 
 	private final String clientFingerprint;
 
-	public BackendConnector(List<String> servers, ForwardingToken tokens) throws GeneralSecurityException {
-		this(servers, tokens, List.of());
-	}
-
-	public BackendConnector(List<String> servers, ForwardingToken tokens, List<Path> pluginJars)
+	public BackendConnector(List<String> servers, ForwardingToken tokens, List<Path> pluginJars, UdpTransport transport)
 			throws GeneralSecurityException {
+		this.transport = Objects.requireNonNull(transport);
 		this.pluginAssets = new PluginAssets(pluginJars);
 		this.tokens = Objects.requireNonNull(tokens);
 		if (servers.isEmpty())
@@ -154,7 +152,7 @@ public final class BackendConnector implements AutoCloseable {
 			.initialMaxStreamsBidirectional(8)
 			.initialMaxStreamsUnidirectional(8)
 			.build();
-		return new Bootstrap().group(loop).channel(NioDatagramChannel.class).handler(codec).bind(0);
+		return transport.bootstrap().group(loop).handler(codec).bind(0);
 	}
 
 	/// Concurrent queries for one address share a short-lived transport. Closing
@@ -924,8 +922,8 @@ public final class BackendConnector implements AutoCloseable {
 			close(Cause.LEFT_PROXY, null);
 		}
 
-		/// Also runs for late bind/connect completions so closing a client cannot leak a
-		/// newly opened upstream socket.
+		// A pending bind can finish after the player leaves. Close any new socket
+		// on subsequent calls, but only notify plugins once.
 		void close(Cause cause, FormattedMessage reason) {
 			boolean firstClose = !closed;
 			closed = true;
@@ -949,8 +947,13 @@ public final class BackendConnector implements AutoCloseable {
 				timeout.cancel(false);
 			if (backend != null)
 				backend.close();
-			if (datagram != null)
-				datagram.close();
+			if (datagram != null) {
+				// A kick can arrive mid-batch. Let epoll finish reading before
+				// closing the socket so the next read doesn't fail.
+				var socket = datagram;
+				datagram = null;
+				socket.eventLoop().execute(socket::close);
+			}
 			pendingClientStreams.forEach(Channel::close);
 			pendingServerStreams.forEach(Channel::close);
 			pendingClientStreams.clear();

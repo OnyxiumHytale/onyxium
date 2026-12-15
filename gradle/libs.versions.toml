@@ -36,6 +36,8 @@ netty-bom = { module = "io.netty:netty-bom", version.ref = "netty" }
 netty-codec-quic = { module = "io.netty:netty-codec-classes-quic" }
 netty-codec-quic-native = { module = "io.netty:netty-codec-native-quic" }
 netty-transport = { module = "io.netty:netty-transport" }
+netty-epoll = { module = "io.netty:netty-transport-classes-epoll" }
+netty-epoll-native = { module = "io.netty:netty-transport-native-epoll" }
 netty-handler = { module = "io.netty:netty-handler" }
 
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }

@@ -58,6 +58,12 @@ public final class ProxyConfiguration extends OkaeriConfig {
 		return "ProxyConfiguration[backends=" + backends.keySet() + "]";
 	}
 
+	public enum Transport {
+
+		NIO, AUTO, EPOLL
+
+	}
+
 	public static final class Listener extends OkaeriConfig {
 
 		public static final int MAX_EVENT_LOOPS = 64;
@@ -72,6 +78,11 @@ public final class ProxyConfiguration extends OkaeriConfig {
 		@Max(65535)
 		@NotNull
 		public Integer port = 5520;
+
+		@Comment({ "AUTO uses epoll on Linux when available and NIO everywhere else.",
+				"Set EPOLL to require it at startup, or NIO to skip it." })
+		@NotNull
+		public Transport transport = Transport.AUTO;
 
 		@Comment({ "Number of UDP listeners sharing this port (1-64).",
 				"0 selects up to four based on available processors. Use 1 to disable port sharing." })

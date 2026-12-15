@@ -2,8 +2,6 @@ package dev.onyxium.proxy.io;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.net.StandardSocketOptions;
-import java.nio.channels.DatagramChannel;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -17,7 +15,6 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoop;
@@ -25,9 +22,6 @@ import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.group.ChannelGroup;
 import io.netty.channel.group.DefaultChannelGroup;
-import io.netty.channel.nio.NioIoHandler;
-import io.netty.channel.socket.nio.NioChannelOption;
-import io.netty.channel.socket.nio.NioDatagramChannel;
 import io.netty.handler.codec.quic.InsecureQuicTokenHandler;
 import io.netty.handler.codec.quic.QuicCodecDispatcher;
 import io.netty.handler.codec.quic.QuicCongestionControlAlgorithm;
@@ -71,6 +65,8 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	private final NetworkInfo networkInfo;
 
+	private final UdpTransport transport;
+
 	private final int configuredLoops;
 
 	private final PlayerRegistry players = new PlayerRegistry();
@@ -109,6 +105,8 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	public NettyNetworkManager(ProxyConfiguration configuration, AuthConfiguration authenticationConfiguration) {
 		networkInfo = NetworkInfo.of(configuration.bindAddress());
+		// Netty requires every socket on a given loop to use the same transport.
+		transport = UdpTransport.select(configuration.listener.transport);
 		configuredLoops = configuration.listener.eventLoops;
 		this.authenticationConfiguration = Objects.requireNonNull(authenticationConfiguration,
 				"authenticationConfiguration");
@@ -122,13 +120,15 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	public NettyNetworkManager(InetSocketAddress bindAddress, AuthenticationService authentication, String password,
 			Consumer<ProxyPlayer> onAuthenticated) {
-		this(bindAddress, 0, authentication, password, onAuthenticated);
+		this(bindAddress, 0, UdpTransport.select(ProxyConfiguration.Transport.AUTO), authentication, password,
+				onAuthenticated);
 	}
 
-	public NettyNetworkManager(InetSocketAddress bindAddress, int eventLoops, AuthenticationService authentication,
-			String password, Consumer<ProxyPlayer> onAuthenticated) {
+	public NettyNetworkManager(InetSocketAddress bindAddress, int eventLoops, UdpTransport transport,
+			AuthenticationService authentication, String password, Consumer<ProxyPlayer> onAuthenticated) {
 		this.networkInfo = NetworkInfo.of(Objects.requireNonNull(bindAddress, "bindAddress"));
 		this.configuredLoops = eventLoops;
+		this.transport = Objects.requireNonNull(transport, "transport");
 		this.providedAuthentication = Objects.requireNonNull(authentication, "authentication");
 		this.authenticationConfiguration = null;
 		this.backends = Map.of();
@@ -142,8 +142,6 @@ public final class NettyNetworkManager implements NetworkManager {
 		return backends;
 	}
 
-	/// Publish immutable snapshots so login and switch lookups never block on registry
-	/// writes.
 	public synchronized boolean registerBackend(BackendServer backend) {
 		var updated = new LinkedHashMap<>(backends);
 		if (updated.putIfAbsent(backend.name(), backend) != null)
@@ -160,8 +158,8 @@ public final class NettyNetworkManager implements NetworkManager {
 		return true;
 	}
 
-	/// Check before taking the lifecycle lock. Shutdown holds it while waiting
-	/// for the network loops to terminate, even after running() becomes false.
+	/// Call this before taking the lifecycle lock. Shutdown holds it until
+	/// every event loop has exited, so a loop trying to acquire it would hang.
 	public static void requireOffEventLoop(ProxyServer proxy) {
 		if (!(proxy.networkManager() instanceof NettyNetworkManager network))
 			return;
@@ -226,18 +224,17 @@ public final class NettyNetworkManager implements NetworkManager {
 			this.authentication = providedAuthentication != null ? providedAuthentication
 					: new HytaleAuthenticationService(authenticationConfiguration);
 			var count = listenerCount();
-			this.eventLoopGroup = new MultiThreadIoEventLoopGroup(count, NioIoHandler.newFactory());
+			this.eventLoopGroup = new MultiThreadIoEventLoopGroup(count, transport.ioHandler());
 			this.connections = new DefaultChannelGroup(ImmediateEventExecutor.INSTANCE, true);
 			if (onAuthenticated == null)
 				backendConnector = new BackendConnector(initialBackends, tokens,
-						PluginManager.pluginJars(proxy.pluginService()));
+						PluginManager.pluginJars(proxy.pluginService()), transport);
 			bindListeners(proxy, count);
 			monitors = listeners.stream().map(EventLoopMonitor::new).toList();
 
-			// Accept connections only once every socket and codec is ready.
 			running = true;
 			listeners.forEach(listener -> listener.config().setAutoRead(true));
-			LOGGER.info("Listening on {} with {} {} (ALPN: {})", boundAddress, count,
+			LOGGER.info("Listening on {} via {} with {} {} (ALPN: {})", boundAddress, transport, count,
 					count == 1 ? "event loop" : "event loops", String.join(", ", networkInfo.applicationProtocols()));
 		}
 		catch (Exception | Error failure) {
@@ -251,20 +248,21 @@ public final class NettyNetworkManager implements NetworkManager {
 				Thread.currentThread().interrupt();
 			if (failure instanceof Error error)
 				throw error;
-			throw new LifecycleException("Failed to start the listener on " + networkInfo.bindAddress(), failure);
+			var message = "Failed to start the " + transport + " listener on " + networkInfo.bindAddress();
+			if (failure instanceof IOException)
+				message += ": " + failure.getMessage();
+			throw new LifecycleException(message, failure);
 		}
 	}
 
-	/// Serialise concurrent stops separately from backend registration. A network
-	/// callback may still update the registry while we wait for its loop to exit.
 	public void stop() {
+		// An event loop may still need the backend registry lock during shutdown.
 		synchronized (shutdownLock) {
 			if (running)
 				closeResources();
 		}
 	}
 
-	/// Also handles a bind failure or interruption partway through startup.
 	private void closeResources() {
 		running = false;
 		// QUIC close packets need their parent sockets until they have been flushed.
@@ -293,27 +291,28 @@ public final class NettyNetworkManager implements NetworkManager {
 		var count = configuredLoops == 0 ? Math.min(4, Runtime.getRuntime().availableProcessors()) : configuredLoops;
 		if (count == 1)
 			return 1;
-		// Check the actual NIO provider before allocating extra threads.
-		try (var socket = DatagramChannel.open()) {
-			socket.setOption(StandardSocketOptions.SO_REUSEPORT, true);
+		try {
+			transport.probePortSharing();
 			return count;
 		}
 		catch (UnsupportedOperationException | IOException unavailable) {
-			LOGGER.warn("UDP port sharing is unavailable. Using one event loop.");
+			LOGGER.warn("UDP port sharing is unavailable with {} ({}). Using one event loop.", transport,
+					unavailable.toString());
 			return 1;
 		}
 	}
 
-	/// Each QUIC connection inherits its UDP socket's event loop. The dispatcher
-	/// routes established connections back to their codec if the source port changes.
-	private void bindListeners(ProxyServer proxy, int count) throws GeneralSecurityException, InterruptedException {
+	private void bindListeners(ProxyServer proxy, int count)
+			throws IOException, GeneralSecurityException, InterruptedException {
 		var codec = serverCodec(proxy);
-		var bootstrap = new Bootstrap().channel(NioDatagramChannel.class).option(ChannelOption.AUTO_READ, false);
+		var bootstrap = transport.bootstrap().option(ChannelOption.AUTO_READ, false);
 		if (count == 1) {
 			bootstrap.option(ChannelOption.SO_REUSEADDR, true).handler(codec.build());
 		}
 		else {
-			bootstrap.option(NioChannelOption.of(StandardSocketOptions.SO_REUSEPORT), true);
+			bootstrap.option(transport.reusePort(), true);
+			// If the client's port changes, packets can land on another socket.
+			// The shared dispatcher uses the connection ID to find the right codec.
 			bootstrap.handler(new QuicCodecDispatcher() {
 				@Override
 				protected void initChannel(Channel channel, int length, QuicConnectionIdGenerator generator) {
@@ -331,7 +330,10 @@ public final class NettyNetworkManager implements NetworkManager {
 			var binding = bootstrap.clone((EventLoop) loop).bind(address);
 			listeners.add(binding.channel());
 			var listener = binding.sync().channel();
-			// When binding to port zero the first socket selects the port for the rest.
+			// Netty can bind successfully even when the OS rejected SO_REUSEPORT.
+			if (count > 1 && !Boolean.TRUE.equals(listener.config().getOption(transport.reusePort())))
+				throw new IOException("SO_REUSEPORT was not enabled on the " + transport + " listener");
+			// With port zero, all sockets must reuse the port assigned to the first.
 			address = (InetSocketAddress) listener.localAddress();
 		}
 		boundAddress = address;

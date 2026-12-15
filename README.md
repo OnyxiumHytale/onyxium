@@ -81,6 +81,18 @@ Check the individual loops to see where work is piling up. Connection counts inc
 
 The asset queue is shared across all loops. If the rejection count keeps climbing, the proxy is receiving more asset work than it can handle. Plugins can read the summary through `proxyServer().networkManager().metrics()` and the individual samples through `NetworkMetrics.loops()`.
 
+### Choosing a UDP transport
+
+The startup log shows which transport Onyxium chose and how many event loops it's using. To change the transport, set `transport` under `listener` in `onyxium.yml` and restart the proxy.
+
+| Value | Behaviour |
+| --- | --- |
+| `auto` (default) | Use epoll on Linux when available. Otherwise use NIO. |
+| `nio` | Always use NIO. |
+| `epoll` | Require epoll. Startup fails if Netty can't load it. |
+
+The proxy JAR includes epoll for Linux x86-64 and ARM64. If the proxy can't bind its port, startup fails in every mode.
+
 ### Choosing the number of event loops
 
 By default, Onyxium uses one event loop per available processor, up to four. To change this, set `event-loops` under `listener` in `onyxium.yml` and restart the proxy.

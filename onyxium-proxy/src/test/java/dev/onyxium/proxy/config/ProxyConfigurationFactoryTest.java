@@ -29,6 +29,7 @@ public class ProxyConfigurationFactoryTest {
 		var content = Files.readString(path);
 		assertEquals(5520, config.bindAddress().getPort());
 		assertTrue(content.contains("event-loops: 0"));
+		assertEquals(ProxyConfiguration.Transport.AUTO, config.listener.transport);
 		assertEquals(5521, config.backends.get("lobby").address().getPort());
 		assertEquals(List.of("lobby"), config.initialServers);
 		assertTrue(content.contains("# Copy to ForwardingSecret"));
@@ -48,6 +49,7 @@ public class ProxyConfigurationFactoryTest {
 		var content = """
 				listener:
 				  port: '${onyxium.test.port:5522}'
+				  transport: nio
 				  event-loops: 8
 				  password: 'a # password: ${onyxium.test.password}'
 				backends:
@@ -68,6 +70,7 @@ public class ProxyConfigurationFactoryTest {
 			var config = ProxyConfigurationFactory.load(path);
 			assertEquals(5522, config.bindAddress().getPort());
 			assertEquals(8, config.listener.eventLoops.intValue());
+			assertEquals(ProxyConfiguration.Transport.NIO, config.listener.transport);
 			assertEquals(2, config.backends.size());
 			assertEquals(5523, config.backends.get("survival").address().getPort());
 			assertEquals(List.of("survival", "lobby"), config.initialServers);
@@ -96,8 +99,9 @@ public class ProxyConfigurationFactoryTest {
 	@Test
 	public void rejectsInvalidSettingsIncludingNestedBackendConstraints() throws Exception {
 		var invalid = List.of("listener: {port: 0}", "listener: {port: 65536}", "listener: {host: '  '}",
-				"listener: {event-loops: -1}", "listener: {event-loops: 65}", "listener: {event-loops: null}",
-				"listener: null", "listener: {password: null}", "backends: {}", "backends: {lobby: {port: -1}}",
+				"listener: {transport: invalid}", "listener: {transport: null}", "listener: {event-loops: -1}",
+				"listener: {event-loops: 65}", "listener: {event-loops: null}", "listener: null",
+				"listener: {password: null}", "backends: {}", "backends: {lobby: {port: -1}}",
 				"backends: {lobby: {host: ''}}", "backends: {lobby: null}", "initial-servers: []",
 				"initial-servers: [missing]", "initial-servers: [lobby, lobby]", "initial-servers: [null]",
 				"listener: {port: '${ONYXIUM_TEST_UNDEFINED}'}");
