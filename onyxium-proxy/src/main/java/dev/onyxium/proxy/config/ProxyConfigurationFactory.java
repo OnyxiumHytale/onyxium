@@ -16,29 +16,30 @@ public final class ProxyConfigurationFactory {
 	private ProxyConfigurationFactory() {
 	}
 
-	/// Loads configuration with resolved placeholders. Creates defaults and a random
-	/// forwarding secret only when the file does not exist.
+	/// Saves missing defaults after validation and keeps placeholders in the file.
+	/// Generates a forwarding secret only when creating a new file.
 	///
 	/// @param path the YAML configuration file
 	/// @return the validated configuration
 	public static ProxyConfiguration load(Path path) {
+		var validator = OkaeriValidator.of();
 		var config = ConfigManager.create(ProxyConfiguration.class, it -> it.configure(options -> {
 			options.configurer(new YamlSnakeYamlConfigurer());
 			options.bindFile(path);
 			options.resolvePlaceholders();
+			options.validator(entity -> validator.validate(entity).isEmpty());
 		}));
 		if (Files.notExists(path)) {
 			var secret = new byte[32];
 			new SecureRandom().nextBytes(secret);
 			config.forwarding.secret = Base64.getEncoder().encodeToString(secret);
-			config.saveDefaults();
-			config.forwarding.secret = "";
 		}
-		var validator = OkaeriValidator.of();
-		config.configure(options -> options.validator(entity -> validator.validate(entity).isEmpty()));
-		config.load();
+		else {
+			config.load();
+		}
 		validateBackends(config);
-		new ForwardingToken(config.forwarding.secret); // validate the token
+		new ForwardingToken(config.forwarding.secret);
+		config.save();
 		return config;
 	}
 

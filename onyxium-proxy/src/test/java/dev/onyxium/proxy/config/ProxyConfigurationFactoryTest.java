@@ -44,7 +44,7 @@ public class ProxyConfigurationFactoryTest {
 	}
 
 	@Test
-	public void resolvesPlaceholdersAndLoadsNamedBackendsWithoutRewritingFile() throws Exception {
+	public void fillsInMissingDefaultsAndPreservesPlaceholdersAndNamedBackends() throws Exception {
 		var path = path();
 		var content = """
 				listener:
@@ -76,9 +76,21 @@ public class ProxyConfigurationFactoryTest {
 			assertEquals(List.of("survival", "lobby"), config.initialServers);
 			assertEquals("a # password: private-password", config.password());
 			assertFalse(config.toString().contains("private-password"));
-			assertEquals(content, Files.readString(path));
+			var saved = Files.readString(path);
+			assertTrue(saved.contains("host: 0.0.0.0"));
+			assertTrue(saved.contains("${onyxium.test.port:5522}"));
+			assertTrue(saved.contains("${onyxium.test.password}"));
+			assertTrue(saved.contains("${onyxium.test.secret}"));
+			assertFalse(saved.contains("private-password"));
+			assertFalse(saved.contains(SECRET));
+			var reloaded = ProxyConfigurationFactory.load(path);
+			assertEquals(config.listener.transport, reloaded.listener.transport);
+			assertEquals(config.listener.eventLoops, reloaded.listener.eventLoops);
+			assertEquals(config.backendServers(), reloaded.backendServers());
+			assertEquals(config.initialServers, reloaded.initialServers);
 			System.setProperty("onyxium.test.port", "65536");
-			var exception = assertThrows(OkaeriException.class, () -> ProxyConfigurationFactory.load(path));
+			assertThrows(OkaeriException.class, () -> ProxyConfigurationFactory.load(path));
+			assertEquals(saved, Files.readString(path));
 		}
 		finally {
 			System.clearProperty("onyxium.test.secret");
