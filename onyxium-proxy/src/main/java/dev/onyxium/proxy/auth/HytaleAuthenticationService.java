@@ -90,9 +90,12 @@ public final class HytaleAuthenticationService implements AuthenticationService 
 			if (serverFingerprint == null || serverFingerprint.isBlank()) {
 				throw new AuthenticationException("Proxy certificate is unavailable");
 			}
-			return sessions.exchangeGrant(token.serverAuthorizationGrant(), serverFingerprint,
-					credentials().sessionToken());
+			return sessions.exchangeGrant(token.serverAuthorizationGrant(), serverFingerprint, sessionToken());
 		});
+	}
+
+	String sessionToken() {
+		return credentials().sessionToken();
 	}
 
 	private synchronized Credentials credentials() {

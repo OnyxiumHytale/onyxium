@@ -5,16 +5,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import picocli.CommandLine.IVersionProvider;
 
-public record BuildInfo(String version, String commit, boolean dirty) implements IVersionProvider {
+public record BuildInfo(String version, String commit, boolean dirty, String hytaleVersion) implements IVersionProvider {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(BuildInfo.class);
 
-    static final BuildInfo CURRENT = load();
+    public static final BuildInfo CURRENT = load();
 
     public static final String USER_AGENT = "Onyxium/" + CURRENT.version();
 
     public BuildInfo() {
-        this("unknown", "unknown", false);
+        this("unknown", "unknown", false, "dev");
     }
 
     private static BuildInfo load() {
@@ -32,7 +32,8 @@ public record BuildInfo(String version, String commit, boolean dirty) implements
         }
         return new BuildInfo(properties.getProperty("git.build.version", "unknown"),
                 properties.getProperty("git.commit.id.abbrev", "unknown"),
-                Boolean.parseBoolean(properties.getProperty("git.dirty", "false")));
+                Boolean.parseBoolean(properties.getProperty("git.dirty", "false")),
+                properties.getProperty("hytale.version", "dev"));
     }
 
     String display() {

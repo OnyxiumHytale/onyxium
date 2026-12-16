@@ -46,6 +46,7 @@ import dev.onyxium.proxy.api.network.NetworkMetrics;
 import dev.onyxium.proxy.auth.AuthConfiguration;
 import dev.onyxium.proxy.auth.AuthenticationService;
 import dev.onyxium.proxy.auth.HytaleAuthenticationService;
+import dev.onyxium.proxy.auth.ServerDiscovery;
 import dev.onyxium.proxy.backend.BackendConnector;
 import dev.onyxium.proxy.config.ProxyConfiguration;
 import dev.onyxium.proxy.io.connection.QuicConnectionInitializer;
@@ -74,6 +75,10 @@ public final class NettyNetworkManager implements NetworkManager {
 	private final AuthenticationService providedAuthentication;
 
 	private final AuthConfiguration authenticationConfiguration;
+
+	private final String discoveryToken;
+
+	private ServerDiscovery discovery;
 
 	private volatile Map<String, BackendServer> backends;
 
@@ -110,6 +115,7 @@ public final class NettyNetworkManager implements NetworkManager {
 		configuredLoops = configuration.listener.eventLoops;
 		this.authenticationConfiguration = Objects.requireNonNull(authenticationConfiguration,
 				"authenticationConfiguration");
+		discoveryToken = configuration.discoveryToken;
 		backends = configuration.backendServers();
 		initialBackends = List.copyOf(configuration.initialServers);
 		tokens = new ForwardingToken(configuration.forwarding.secret);
@@ -131,6 +137,7 @@ public final class NettyNetworkManager implements NetworkManager {
 		this.transport = Objects.requireNonNull(transport, "transport");
 		this.providedAuthentication = Objects.requireNonNull(authentication, "authentication");
 		this.authenticationConfiguration = null;
+		this.discoveryToken = "";
 		this.backends = Map.of();
 		this.initialBackends = List.of();
 		this.tokens = null;
@@ -234,6 +241,10 @@ public final class NettyNetworkManager implements NetworkManager {
 
 			running = true;
 			listeners.forEach(listener -> listener.config().setAutoRead(true));
+			if (!discoveryToken.isBlank() && authentication instanceof HytaleAuthenticationService hytale) {
+				discovery = new ServerDiscovery(discoveryToken, hytale);
+				discovery.start();
+			}
 			LOGGER.info("Listening on {} via {} with {} {} (ALPN: {})", boundAddress, transport, count,
 					count == 1 ? "event loop" : "event loops", String.join(", ", networkInfo.applicationProtocols()));
 		}
@@ -265,6 +276,10 @@ public final class NettyNetworkManager implements NetworkManager {
 
 	private void closeResources() {
 		running = false;
+		if (discovery != null) {
+			discovery.close();
+			discovery = null;
+		}
 		// QUIC close packets need their parent sockets until they have been flushed.
 		if (connections != null)
 			connections.close().awaitUninterruptibly();

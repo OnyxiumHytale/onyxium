@@ -24,6 +24,7 @@ plugins {
 
 gitProperties {
     keys = listOf("git.build.version", "git.commit.id", "git.commit.id.abbrev", "git.dirty")
+    customProperty("hytale.version", providers.gradleProperty("hytaleServerVersion").orElse(libs.versions.hytale.server).get())
 }
 
 // The plugin tracks Git refs but local edits can change the dirty flag without moving HEAD.

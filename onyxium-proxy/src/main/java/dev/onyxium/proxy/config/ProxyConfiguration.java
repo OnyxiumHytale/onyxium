@@ -24,6 +24,12 @@ public final class ProxyConfiguration extends OkaeriConfig {
 	@NotNull
 	public Listener listener = new Listener();
 
+	@Comment({ "Hytale Server Discovery listing token. Keep private.",
+			"Leave empty to disable heartbeats. The proxy must sign in with the listing owner's profile." })
+	@CustomKey("discovery-token")
+	@NotNull
+	public String discoveryToken = "";
+
 	@Comment("Each backend needs the Onyxium plugin")
 	@Size(min = 1, max = 128)
 	@NotNull

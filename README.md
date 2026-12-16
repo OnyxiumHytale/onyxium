@@ -73,6 +73,16 @@ Use the proxy JAR without the `-plain` suffix. Rename it to `onyxium-proxy.jar` 
 
 </details>
 
+## Hytale Server Discovery
+
+To appear in Hytale's server browser, point your listing at the proxy's public address and UDP port. Sign the proxy in with the Hytale profile that owns the listing. Keep the listing token private and use it only on the proxy.
+
+Set `HYTALE_DISCOVERY_TOKEN` in the proxy's environment, add this top-level setting to `onyxium.yml` and restart the proxy.
+
+```yaml
+discovery-token: '${HYTALE_DISCOVERY_TOKEN}'
+```
+
 ## Checking proxy load
 
 Run `onyxium metrics` in the proxy console to see how the network threads are keeping up. Each event loop runs a timer every 250 ms. The summary shows the longest current delay, the peak since startup and the total number of waiting tasks.

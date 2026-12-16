@@ -28,6 +28,8 @@ public class ProxyConfigurationFactoryTest {
 		var config = ProxyConfigurationFactory.load(path);
 		var content = Files.readString(path);
 		assertEquals(5520, config.bindAddress().getPort());
+		assertEquals("", config.discoveryToken);
+		assertTrue(content.contains("discovery-token:"));
 		assertTrue(content.contains("event-loops: 0"));
 		assertEquals(ProxyConfiguration.Transport.AUTO, config.listener.transport);
 		assertEquals(5521, config.backends.get("lobby").address().getPort());
@@ -52,6 +54,7 @@ public class ProxyConfigurationFactoryTest {
 				  transport: nio
 				  event-loops: 8
 				  password: 'a # password: ${onyxium.test.password}'
+				discovery-token: '${onyxium.test.discovery}'
 				backends:
 				  lobby:
 				    host: 127.0.0.1
@@ -66,6 +69,7 @@ public class ProxyConfigurationFactoryTest {
 		Files.writeString(path, content);
 		System.setProperty("onyxium.test.secret", SECRET);
 		System.setProperty("onyxium.test.password", "private-password");
+		System.setProperty("onyxium.test.discovery", "private-listing-token");
 		try {
 			var config = ProxyConfigurationFactory.load(path);
 			assertEquals(5522, config.bindAddress().getPort());
@@ -75,12 +79,16 @@ public class ProxyConfigurationFactoryTest {
 			assertEquals(5523, config.backends.get("survival").address().getPort());
 			assertEquals(List.of("survival", "lobby"), config.initialServers);
 			assertEquals("a # password: private-password", config.password());
+			assertEquals("private-listing-token", config.discoveryToken);
+			assertFalse(config.toString().contains("private-listing-token"));
 			assertFalse(config.toString().contains("private-password"));
 			var saved = Files.readString(path);
 			assertTrue(saved.contains("host: 0.0.0.0"));
 			assertTrue(saved.contains("${onyxium.test.port:5522}"));
 			assertTrue(saved.contains("${onyxium.test.password}"));
 			assertTrue(saved.contains("${onyxium.test.secret}"));
+			assertTrue(saved.contains("${onyxium.test.discovery}"));
+			assertFalse(saved.contains("private-listing-token"));
 			assertFalse(saved.contains("private-password"));
 			assertFalse(saved.contains(SECRET));
 			var reloaded = ProxyConfigurationFactory.load(path);
@@ -95,6 +103,7 @@ public class ProxyConfigurationFactoryTest {
 		finally {
 			System.clearProperty("onyxium.test.secret");
 			System.clearProperty("onyxium.test.password");
+			System.clearProperty("onyxium.test.discovery");
 			System.clearProperty("onyxium.test.port");
 		}
 	}
@@ -113,7 +122,7 @@ public class ProxyConfigurationFactoryTest {
 		var invalid = List.of("listener: {port: 0}", "listener: {port: 65536}", "listener: {host: '  '}",
 				"listener: {transport: invalid}", "listener: {transport: null}", "listener: {event-loops: -1}",
 				"listener: {event-loops: 65}", "listener: {event-loops: null}", "listener: null",
-				"listener: {password: null}", "backends: {}", "backends: {lobby: {port: -1}}",
+				"listener: {password: null}", "discovery-token: null", "backends: {}", "backends: {lobby: {port: -1}}",
 				"backends: {lobby: {host: ''}}", "backends: {lobby: null}", "initial-servers: []",
 				"initial-servers: [missing]", "initial-servers: [lobby, lobby]", "initial-servers: [null]",
 				"listener: {port: '${ONYXIUM_TEST_UNDEFINED}'}");

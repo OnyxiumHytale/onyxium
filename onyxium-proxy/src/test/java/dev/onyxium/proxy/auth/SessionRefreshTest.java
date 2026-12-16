@@ -66,6 +66,7 @@ public class SessionRefreshTest {
 			service.maintainSession().toCompletableFuture().get(10, TimeUnit.SECONDS);
 			service.maintainSession().toCompletableFuture().get(10, TimeUnit.SECONDS);
 			assertEquals(1, requests.get());
+			assertEquals("new-session", service.sessionToken());
 			assertNull(failure.get());
 		}
 		finally {
