@@ -33,18 +33,36 @@ jobs:
       - name: Build and test
         run: ./gradlew --no-daemon build
 
-      - name: Upload proxy and plugins
+      - name: Read project version
+        run: echo "VERSION=$(sed -n 's/^version=//p' gradle.properties)" >> "$GITHUB_ENV"
+
+      - name: Upload proxy
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: onyxium-${{ github.sha }}
+          path: onyxium-proxy/build/libs/onyxium-proxy-${{ env.VERSION }}.jar
+          archive: false
           if-no-files-found: error
-          compression-level: 0
-          path: |
-            onyxium-proxy/build/libs/onyxium-proxy-*.jar
-            !onyxium-proxy/build/libs/*-plain.jar
-            onyxium-backend/build/libs/onyxium-backend-*.jar
-            onyxium-permissions/build/libs/onyxium-permissions-*.jar
-            onyxium-example-plugin/build/libs/onyxium-example-plugin-*.jar
+
+      - name: Upload backend
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: onyxium-backend/build/libs/onyxium-backend-${{ env.VERSION }}.jar
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload permissions
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: onyxium-permissions/build/libs/onyxium-permissions-${{ env.VERSION }}.jar
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload example plugin
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: onyxium-example-plugin/build/libs/onyxium-example-plugin-${{ env.VERSION }}.jar
+          archive: false
+          if-no-files-found: error
 
   snapshot:
     needs: build
