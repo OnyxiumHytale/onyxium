@@ -1,5 +1,5 @@
 plugins {
-    id("onyxium.publishing")
+    id("onyxium.library")
 }
 
 description = "Synchronous event dispatch and listener registration for Onyxium plugins."

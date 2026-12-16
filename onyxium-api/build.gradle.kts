@@ -1,5 +1,5 @@
 plugins {
-    id("onyxium.publishing")
+    id("onyxium.library")
 }
 
 description = "Public API for developing Onyxium proxy plugins."

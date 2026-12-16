@@ -1,7 +1,10 @@
 plugins {
     alias(libs.plugins.shadow)
     id("onyxium.build-info")
+    id("onyxium.publishing")
 }
+
+description = "Standalone Onyxium proxy for Hytale"
 
 abstract class MockitoAgentProvider : CommandLineArgumentProvider {
     @get:InputFiles
@@ -81,4 +84,8 @@ tasks.test {
     jvmArgumentProviders.add(objects.newInstance<MockitoAgentProvider>().apply {
         agentJar.from(mockitoAgent)
     })
+}
+
+publishing.publications.named<MavenPublication>("maven") {
+    artifact(tasks.shadowJar)
 }

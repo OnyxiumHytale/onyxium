@@ -2,19 +2,7 @@ import org.gradle.api.credentials.PasswordCredentials
 import org.gradle.authentication.http.BasicAuthentication
 
 plugins {
-    `java-library`
     `maven-publish`
-    id("onyxium.build-info")
-}
-
-java {
-    withSourcesJar()
-    withJavadocJar()
-}
-
-tasks.javadoc {
-    // Validate links and markup while allowing self-explanatory accessors to omit Javadoc.
-    (options as StandardJavadocDocletOptions).addBooleanOption("Xdoclint:all,-missing", true)
 }
 
 val repository = if (version.toString().endsWith("-SNAPSHOT")) "snapshots" else "releases"
@@ -22,7 +10,6 @@ val projectUrl = "https://github.com/OnyxiumHytale/onyxium"
 
 publishing {
     publications.register<MavenPublication>("maven") {
-        from(components["java"])
         pom {
             name.set(project.name)
             description.set(provider { project.description })

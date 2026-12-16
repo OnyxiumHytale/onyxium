@@ -63,10 +63,10 @@ Onyxium is a Java 25 proxy for Hytale. Players authenticate once and keep their 
 
 ## Publishing
 
-- Only the event bus and API apply `onyxium.publishing`. Both publish binary, sources and Javadoc JARs, a POM and Gradle module metadata.
+- `onyxium.publishing` configures the Maven repository and POM. The proxy publishes its runnable `shadowJar` and the backend publishes its bundled `jar`. The event bus and API use `onyxium.library` to publish the Java component, sources, Javadoc and Gradle module metadata.
 - Keep the version in root `gradle.properties`. Versions ending in `-SNAPSHOT` go to `/snapshots`, others to `/releases`. Keep snapshot coordinates stable. The `onyxium.build-info` convention embeds the shared version, commit and dirty flag in `META-INF/<module>/git.properties`. The proxy's `BuildInfo` reads its own copy for `--version`.
 - Verify locally with `./gradlew publishToMavenLocal` and a standalone plugin using `mavenLocal()`. Use `./gradlew publish --dry-run` to check task order. Only run `./gradlew publish` when a remote upload is requested.
 - Keep `reposiliteUsername` and `reposilitePassword` in `~/.gradle/gradle.properties` or supply the matching `ORG_GRADLE_PROJECT_` environment variables. Never print their values.
 - [Build](.github/workflows/build.yml) runs Gradle and uploads each of the four installable JARs as a separate download. Only a successful push build on `main` publishes a snapshot. Pull requests and manual builds never publish.
-- [Release](.github/workflows/release.yml) takes its version from a tag such as `v0.1.0`. It builds and tests with `-Pversion=0.1.0`, publishes both libraries, then attaches the proxy and three plugins to the GitHub release. After a release, bump `gradle.properties` and the README example to the next snapshot.
+- [Release](.github/workflows/release.yml) takes its version from a tag such as `v0.1.0`. It builds and tests with `-Pversion=0.1.0`, publishes both libraries, the proxy and the backend to Maven, then attaches the proxy and three plugins to the GitHub release. After a release, bump `gradle.properties` and the README example to the next snapshot.
 - Both GitHub environments use `REPOSILITE_USERNAME` and `REPOSILITE_PASSWORD` as environment secrets. Restrict `snapshots` to the `main` branch and `releases` to version tags. Give each environment its own token scoped to its Maven repository.

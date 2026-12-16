@@ -2,7 +2,10 @@ import gg.ginco.hygradle.tasks.GenerateManifestTask
 
 plugins {
     alias(libs.plugins.ginco.hygradle)
+    id("onyxium.publishing")
 }
+
+description = "Onyxium forwarding plugin for Hytale servers"
 
 repositories {
     maven("https://maven.hytale.com/release")
@@ -45,4 +48,8 @@ hytale {
     description = "Backend handler for the onyxium proxy"
     website = "https://onyxium.dev"
     author("oskarscot")
+}
+
+publishing.publications.named<MavenPublication>("maven") {
+    artifact(tasks.jar)
 }
