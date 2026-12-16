@@ -49,12 +49,11 @@ dependencies {
         runtimeOnly(variantOf(libs.netty.codec.quic.native) { classifier(platform) })
     }
 
-    runtimeOnly(libs.logback.classic)
+    implementation(libs.logback.classic)
 
     testImplementation(libs.junit)
     testImplementation(libs.assertj)
     testImplementation(libs.mockito)
-    testImplementation(libs.logback.classic)
     mockitoAgent(libs.mockito) { isTransitive = false }
 }
 

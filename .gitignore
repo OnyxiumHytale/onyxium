@@ -23,6 +23,7 @@ onyxium-auth.json
 # Local test servers, assets, worlds and credentials.
 /run/
 /.run/
+logs/
 
 # Local player permission assignments.
 permissions.yml
