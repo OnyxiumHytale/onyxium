@@ -136,7 +136,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("dev.onyxium:onyxium-api:0.1.2-SNAPSHOT")
+    compileOnly("dev.onyxium:onyxium-api:0.1.3-SNAPSHOT")
 }
 
 tasks.withType<JavaCompile>().configureEach {
