@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import module java.base;
+import java.util.List;
+import java.util.Set;
+
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -16,6 +18,7 @@ import dev.onyxium.proxy.api.command.Command;
 import dev.onyxium.proxy.api.command.CommandDefinition;
 import dev.onyxium.proxy.api.command.CommandDispatcher;
 import dev.onyxium.proxy.api.command.CommandSource;
+import dev.onyxium.proxy.api.command.SuggestionProvider;
 import dev.onyxium.proxy.api.plugin.Plugin;
 import dev.onyxium.proxy.lifecycle.LifecycleException;
 import dev.onyxium.proxy.permission.ProxyPermissionService;
@@ -122,7 +125,9 @@ public class PluginCommandCleanupTest {
 	}
 
 	enum Failure {
+
 		LOAD, ENABLE, DISABLE
+
 	}
 
 	static final class TestPlugin extends Plugin {
@@ -151,8 +156,10 @@ public class PluginCommandCleanupTest {
 		@Override
 		public void enable() {
 			var dispatcher = proxyServer().commandDispatcher();
-			if (handler instanceof FirstCommands)
-				dispatcher.argumentParser().register(FirstCommands.class, ignored -> (FirstCommands) handler);
+			if (handler instanceof FirstCommands first) {
+				dispatcher.argumentParser().register(FirstCommands.class, ignored -> first);
+				registerSuggestionProvider(Names.class, source -> List.of("first"));
+			}
 			dispatcher.registerHandler(handler);
 			if (providePermissions) {
 				proxyServer().permissionService().register((player, permission) -> true);
@@ -170,6 +177,11 @@ public class PluginCommandCleanupTest {
 				throw new IllegalStateException(failure.name());
 			}
 		}
+
+	}
+
+	interface Names extends SuggestionProvider {
+
 	}
 
 	public static class FirstCommands {
@@ -177,6 +189,7 @@ public class PluginCommandCleanupTest {
 		@Command(name = "first", aliases = "f")
 		public void execute(CommandSource source) {
 		}
+
 	}
 
 	public static class SecondCommands {
@@ -184,6 +197,7 @@ public class PluginCommandCleanupTest {
 		@Command(name = "second")
 		public void execute(CommandSource source) {
 		}
+
 	}
 
 	public static class CoreCommands {
@@ -191,5 +205,7 @@ public class PluginCommandCleanupTest {
 		@Command(name = "core")
 		public void execute(CommandSource source) {
 		}
+
 	}
+
 }

@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import dev.onyxium.eventbus.RegistrationScope;
 import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.command.CommandRegistration;
+import dev.onyxium.proxy.api.command.SuggestionProvider;
 import dev.onyxium.proxy.api.permission.PermissionProvider;
 import dev.onyxium.proxy.api.permission.PermissionService;
 import dev.onyxium.proxy.api.scheduler.TaskScheduler;
@@ -82,6 +83,11 @@ public abstract class Plugin implements RegistrationScope.Owner {
 	/// Register before the commands that use this type.
 	protected final <T> void registerArgument(Class<T> type, Function<String, T> converter) {
 		proxyServer.commandDispatcher().argumentParser().register(this, type, converter);
+	}
+
+	/// Registers a shared suggestion provider before its handlers, until plugin disable.
+	protected final <T extends SuggestionProvider> void registerSuggestionProvider(Class<T> type, T provider) {
+		proxyServer.commandDispatcher().suggestionProviders().register(this, type, provider);
 	}
 
 	/// Installs the proxy's single active provider until disable or explicit removal.

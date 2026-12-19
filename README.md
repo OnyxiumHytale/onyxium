@@ -136,7 +136,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("dev.onyxium:onyxium-api:0.1.3-SNAPSHOT")
+    compileOnly("dev.onyxium:onyxium-api:0.1.4-SNAPSHOT")
 }
 
 tasks.withType<JavaCompile>().configureEach {
@@ -184,6 +184,34 @@ Declare the entry point in `src/main/resources/onyxium.json`.
 ```
 
 Run `./gradlew jar`, copy the JAR from `build/libs/` into the proxy's `plugins/` directory and restart the proxy. Try `/online` in game or `online` in the console.
+
+In-game autocomplete includes proxy commands alongside backend commands. Players see only the proxy paths they can use. Onyxium suggests backend IDs for `/onyxium server`, player names for `/onyxium kick` and `Player` parameters, and values for boolean and enum parameters. If your plugin changes permissions or registers commands while players are online, call `player.refreshCommands()` for affected players. The bundled permissions plugin does this automatically.
+
+The proxy registers `BackendIds` and `PlayerNames` once. Any plugin can use them directly with `@Suggest`. All three types live in `dev.onyxium.proxy.api.command`.
+
+```java
+@Command(name = "visit")
+public void visit(Player player, @Suggest(BackendIds.class) String destination) {
+    player.switchBackend(destination);
+}
+```
+
+For custom suggestions, register the provider before its handlers, just as you would register an argument converter. A provider type can be a class or a functional interface extending `SuggestionProvider`. All handlers using the type share the registration. The proxy filters results by prefix and removes the registration when the owning plugin disables.
+
+```java
+public interface Channels extends SuggestionProvider {}
+
+@Override
+public void enable() {
+    registerSuggestionProvider(Channels.class, source -> List.of("local", "global"));
+    registerCommands(this);
+}
+
+@Command(name = "channel")
+public void channel(CommandSource source, @Suggest(Channels.class) String name) {
+    source.sendMessage("Selected channel " + name);
+}
+```
 
 For a larger example, see how the [server directory plugin](onyxium-example-plugin/README.md) combines [travel commands](onyxium-example-plugin/src/main/java/dev/onyxium/example/ExamplePlugin.java) with [event listeners](onyxium-example-plugin/src/main/java/dev/onyxium/example/TravelHistory.java) to take players back to their previous server.
 

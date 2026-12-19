@@ -31,6 +31,11 @@ public interface Player extends CommandSource {
 	/// The backend that acknowledged forwarding. Empty during login and after disconnect.
 	Optional<BackendServer> currentBackend();
 
+    /// Queues a refresh of in-game command suggestions after a permission or command change.
+    /// Has no effect when the client has no active command tree.
+    default void refreshCommands() {
+    }
+
 	/// Requests a seamless switch by configured backend name. Safe from any thread.
 	/// The caller controls all chat feedback, including failures and cancellations.
 	/// Overlapping requests are rejected without queuing them.

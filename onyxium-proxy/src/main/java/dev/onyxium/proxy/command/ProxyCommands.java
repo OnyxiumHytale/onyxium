@@ -1,12 +1,17 @@
 package dev.onyxium.proxy.command;
 
-import module java.base;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 import dev.onyxium.proxy.api.ProxyServer;
+import dev.onyxium.proxy.api.command.BackendIds;
 import dev.onyxium.proxy.api.command.Command;
 import dev.onyxium.proxy.api.command.CommandSource;
 import dev.onyxium.proxy.api.command.ConsoleSource;
 import dev.onyxium.proxy.api.command.Greedy;
+import dev.onyxium.proxy.api.command.PlayerNames;
+import dev.onyxium.proxy.api.command.Suggest;
 import dev.onyxium.proxy.api.message.FormattedMessage;
 import dev.onyxium.proxy.api.player.Player;
 
@@ -29,29 +34,31 @@ public final class ProxyCommands {
 			var assets = sample.assets();
 			source.sendMessage(String.format(Locale.ROOT,
 					"Event loop delay %.2f ms (peak %.2f ms), %d pending tasks. Asset jobs %d active, %d queued, %d rejected.",
-					sample.delayMillis(), sample.peakDelayMillis(), sample.pendingTasks(), assets.active(), assets.queued(), assets.rejected()));
+					sample.delayMillis(), sample.peakDelayMillis(), sample.pendingTasks(), assets.active(),
+					assets.queued(), assets.rejected()));
 			var index = 1;
 			for (var loop : sample.loops()) {
 				source.sendMessage(String.format(Locale.ROOT,
-						"Loop %d, %d connections, delay %.2f ms (peak %.2f ms), %d pending tasks.",
-						index++, loop.connections(), loop.delayMillis(), loop.peakDelayMillis(), loop.pendingTasks()));
+						"Loop %d, %d connections, delay %.2f ms (peak %.2f ms), %d pending tasks.", index++,
+						loop.connections(), loop.delayMillis(), loop.peakDelayMillis(), loop.pendingTasks()));
 			}
 		}, () -> source.sendMessage("Network metrics are unavailable."));
 	}
 
-	@Command(name = "onyxium players", permission = "onyxium.players", description = "List players connected to the proxy.")
+	@Command(name = "onyxium players", permission = "onyxium.players",
+			description = "List players connected to the proxy.")
 	public void players(CommandSource source) {
 		var players = proxy.players();
 		var names = players.stream()
-				.map(Player::username)
-				.sorted(String.CASE_INSENSITIVE_ORDER)
-				.collect(Collectors.joining(", "));
+			.map(Player::username)
+			.sorted(String.CASE_INSENSITIVE_ORDER)
+			.collect(Collectors.joining(", "));
 
 		source.sendMessage("Online players (%d): %s".formatted(players.size(), names.isEmpty() ? "none" : names));
 	}
 
 	@Command(name = "onyxium server", permission = "onyxium.server", description = "Switch to a configured backend.")
-	public void server(Player player, String id) {
+	public void server(Player player, @Suggest(BackendIds.class) String id) {
 		player.switchBackend(id, () -> player.sendMessage("Connecting to " + id + "..."), (result, reason) -> {
 			switch (result) {
 				case CONNECTED -> player.sendMessage("Connected to " + id + ".");
@@ -76,18 +83,20 @@ public final class ProxyCommands {
 	}
 
 	@Command(name = "onyxium kick", permission = "onyxium.kick", description = "Kicks the target player from the proxy")
-	public void kick(CommandSource source, String target, @Greedy Optional<String> reason) {
+	public void kick(CommandSource source, @Suggest(PlayerNames.class) String target, @Greedy Optional<String> reason) {
 		var player = proxy.player(target);
 		if (player.isEmpty()) {
 			source.sendMessage("This player is not online.");
 			return;
 		}
 
-		player.get().disconnect(FormattedMessage.builder()
+		player.get()
+			.disconnect(FormattedMessage.builder()
 				.text("You have been kicked: ")
 				.color("#777777")
 				.append(reason.orElse("No reason provided."))
 				.color("#fff154")
-			.build());
+				.build());
 	}
+
 }

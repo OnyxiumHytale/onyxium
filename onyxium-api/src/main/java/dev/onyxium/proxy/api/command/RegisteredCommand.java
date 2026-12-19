@@ -1,10 +1,27 @@
 package dev.onyxium.proxy.api.command;
 
-import module java.base;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Parameter;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import dev.onyxium.eventbus.RegistrationScope;
+import dev.onyxium.proxy.api.player.Player;
 
-record RegisteredCommand(Object owner, RegistrationScope scope, CommandDefinition definition, MethodHandle invocation) {
+record RegisteredCommand(Object owner, RegistrationScope scope, CommandDefinition definition, MethodHandle invocation,
+		Map<ArgumentDefinition, Class<? extends SuggestionProvider>> providers) {
 
 	void invoke(Object[] arguments) {
 		scope.run(() -> invokeHandler(arguments));
@@ -19,14 +36,12 @@ record RegisteredCommand(Object owner, RegistrationScope scope, CommandDefinitio
 		}
 	}
 
-	static RegisteredCommand compile(Object owner, Object handler, Method method, ArgumentParser parsers) {
+	static RegisteredCommand compile(Object owner, Object handler, Method method, ArgumentParser parsers,
+			SuggestionProviders registry) {
 		validateSignature(method);
 
 		var parameters = method.getParameters();
-		var arguments = Stream.of(parameters)
-				.skip(1)
-				.map(parameter -> argument(method, parameter, parsers))
-				.toList();
+		var arguments = Stream.of(parameters).skip(1).map(parameter -> argument(method, parameter, parsers)).toList();
 		var annotation = method.getAnnotation(Command.class);
 		var declaredPath = path(annotation.name(), arguments);
 		var name = declaredPath.stream().map(segment -> switch (segment) {
@@ -44,10 +59,13 @@ record RegisteredCommand(Object owner, RegistrationScope scope, CommandDefinitio
 		validateOrder(method, path);
 
 		var aliases = Stream.of(annotation.aliases()).map(RegisteredCommand::segment).toList();
-		var leaf = declaredPath.reversed().stream()
-				.filter(CommandSegment.Literal.class::isInstance)
-				.map(CommandSegment.Literal.class::cast)
-				.findFirst().orElseThrow().text();
+		var leaf = declaredPath.reversed()
+			.stream()
+			.filter(CommandSegment.Literal.class::isInstance)
+			.map(CommandSegment.Literal.class::cast)
+			.findFirst()
+			.orElseThrow()
+			.text();
 
 		if (aliases.contains(leaf) || aliases.stream().distinct().count() != aliases.size()) {
 			throw invalid(method, "Aliases must be distinct from the name and each other.");
@@ -58,11 +76,26 @@ record RegisteredCommand(Object owner, RegistrationScope scope, CommandDefinitio
 
 		try {
 			var invocation = MethodHandles.publicLookup()
-					.unreflect(method)
-					.bindTo(handler)
-					.asSpreader(Object[].class, parameters.length);
+				.unreflect(method)
+				.bindTo(handler)
+				.asSpreader(Object[].class, parameters.length);
 
-			return new RegisteredCommand(owner, RegistrationScope.of(owner), definition, invocation);
+			var providers = new HashMap<ArgumentDefinition, Class<? extends SuggestionProvider>>();
+			for (var i = 1; i < parameters.length; i++) {
+				var argument = arguments.get(i - 1);
+				var suggest = parameters[i].getAnnotation(Suggest.class);
+				if (suggest != null) {
+					if (!registry.registered(suggest.value())) {
+						throw invalid(method, "No suggestion provider registered for " + suggest.value().getTypeName());
+					}
+					providers.put(argument, suggest.value());
+				}
+				else if (argument.type() == Player.class && registry.registered(PlayerNames.class)) {
+					providers.put(argument, PlayerNames.class);
+				}
+			}
+			return new RegisteredCommand(owner, RegistrationScope.of(owner), definition, invocation,
+					Map.copyOf(providers));
 		}
 		catch (IllegalAccessException exception) {
 			throw new IllegalArgumentException("Command method is inaccessible: " + method, exception);
@@ -81,6 +114,9 @@ record RegisteredCommand(Object owner, RegistrationScope scope, CommandDefinitio
 			throw invalid(method, "The first parameter must be CommandSource or a subtype.");
 		}
 
+		if (parameters[0].isAnnotationPresent(Suggest.class)) {
+			throw invalid(method, "The source cannot have a suggestion provider.");
+		}
 		if (parameters[0].isAnnotationPresent(Greedy.class)) {
 			throw invalid(method, "The source cannot be greedy.");
 		}

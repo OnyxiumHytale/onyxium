@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
@@ -262,10 +263,12 @@ public final class BackendConnector implements AutoCloseable {
 					return;
 				}
 				player.onSwitchRequest(this::switchTo);
+				player.onCommandRefresh(() -> current.syncCommands());
 			}
 			client.onClose(() -> {
 				stopRecovery();
 				player.onSwitchRequest(null);
+				player.onCommandRefresh(null);
 				current.close();
 				if (pending != null)
 					pending.close();
@@ -340,6 +343,13 @@ public final class BackendConnector implements AutoCloseable {
 			if (current.closed)
 				return;
 			if (packet instanceof PacketFrame frame) {
+				if (frame.id() == CommandTreeCodec.REQUEST && current.commands != null) {
+					var request = current.commands.request(frame.payload());
+					if (request != null) {
+						current.suggest(request);
+						return;
+					}
+				}
 				if (current.awaitingAssetRequest && frame.id() == CommonAssets.REQUEST) {
 					current.awaitingAssetRequest = false;
 					current.prepareRequest(frame.snapshot());
@@ -422,6 +432,16 @@ public final class BackendConnector implements AutoCloseable {
 		private final HytaleProtocolConnection client;
 
 		private SwitchSetup setup;
+
+		private UnknownPacket backendCommands;
+
+		private CommandTreeCodec commands;
+
+		private final ArrayDeque<Supplier<UnknownPacket>> suggestions = new ArrayDeque<>();
+
+		private boolean mergingCommands;
+
+		private boolean refreshRequested;
 
 		private boolean awaitingAssetRequest;
 
@@ -771,6 +791,74 @@ public final class BackendConnector implements AutoCloseable {
 			send(packet);
 		}
 
+		// Serialize requests so a slow provider cannot overwrite a newer prefix.
+		private void suggest(Supplier<UnknownPacket> request) {
+			if (suggestions.size() >= 32) {
+				return;
+			}
+			suggestions.add(request);
+			if (suggestions.size() == 1) {
+				suggestNext();
+			}
+		}
+
+		private void suggestNext() {
+			var tree = commands;
+			CompletableFuture.supplyAsync(suggestions.element(), Thread::startVirtualThread)
+				.whenCompleteAsync((response, failure) -> suggested(tree, response, failure), client.eventLoop());
+		}
+
+		private void suggested(CommandTreeCodec tree, UnknownPacket response, Throwable failure) {
+			if (closed || route.current != this || !client.active()) {
+				return;
+			}
+			suggestions.remove();
+			if (failure != null) {
+				LOGGER.warn("Could not suggest command arguments for {}", player, failure);
+			}
+			else if (tree == commands && !mergingCommands) {
+				client.write(response);
+			}
+			if (!suggestions.isEmpty()) {
+				suggestNext();
+			}
+		}
+
+		private void syncCommands() {
+			if (!ready || backendCommands == null || closed) {
+				return;
+			}
+			if (mergingCommands) {
+				refreshRequested = true;
+				return;
+			}
+			var packet = backendCommands;
+			mergingCommands = true;
+			CompletableFuture
+				.supplyAsync(() -> CommandTreeCodec.merge(packet, route.proxy, player), Thread::startVirtualThread)
+				.whenCompleteAsync(this::commandsMerged, client.eventLoop());
+		}
+
+		private void commandsMerged(CommandTreeCodec merged, Throwable failure) {
+			mergingCommands = false;
+			if (closed || route.current != this || !client.active()) {
+				return;
+			}
+			if (refreshRequested) {
+				refreshRequested = false;
+				syncCommands();
+				return;
+			}
+			if (failure != null) {
+				LOGGER.warn("Could not merge commands from {}", server.name(), failure);
+			}
+			while (suggestions.size() > 1) {
+				suggestions.removeLast();
+			}
+			commands = merged;
+			client.write(failure == null ? merged.packet() : backendCommands);
+		}
+
 		void activate() {
 			if (route.pendingUpdates == null)
 				timeout.cancel(false);
@@ -779,6 +867,7 @@ public final class BackendConnector implements AutoCloseable {
 			ready = true;
 			route.candidates.clear();
 			player.currentBackend(server);
+			syncCommands();
 			client.onWritabilityChanged(this::clientWritabilityChanged);
 			updateReads();
 			if (route.pendingUpdates == null)
@@ -982,6 +1071,11 @@ public final class BackendConnector implements AutoCloseable {
 					return;
 				}
 				if ((ready || setup != null) && packet instanceof PacketFrame frame) {
+					if (frame.id() == CommandTreeCodec.ID && player.clientType() == ClientType.GAME) {
+						backendCommands = frame.snapshot();
+						syncCommands();
+						return;
+					}
 					// Each update replaces the entire set of visible components.
 					if (frame.id() == VISIBLE_HUD_COMPONENTS) {
 						hudVisibility = frame.snapshot();

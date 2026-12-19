@@ -1,14 +1,28 @@
 package dev.onyxium.proxy.api.command;
 
-import module java.base;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
 
 /// An immutable tree of registered command paths. Each alias points to the same node as its original literal.
-record CommandTree(Map<String, Node> roots, List<RegisteredCommand> commands) {
+record CommandTree(Map<String, Node> roots, List<RegisteredCommand> commands,
+		Map<ArgumentDefinition, RegisteredCommand> providers) {
 
 	static CommandTree build(List<RegisteredCommand> commands) {
 		var root = new MutableNode();
+		// Identical parameter names and types can have different providers on separate
+		// commands.
+		var providers = new IdentityHashMap<ArgumentDefinition, RegisteredCommand>();
 
 		for (var command : commands) {
+			for (var argument : command.providers().keySet()) {
+				providers.put(argument, command);
+			}
 			var node = root;
 			var lastLiteral = root;
 
@@ -30,7 +44,7 @@ record CommandTree(Map<String, Node> roots, List<RegisteredCommand> commands) {
 			lastLiteral.aliases.addAll(command.definition().aliases());
 		}
 
-		return new CommandTree(root.freeze().children(), List.copyOf(commands));
+		return new CommandTree(root.freeze().children(), List.copyOf(commands), Collections.unmodifiableMap(providers));
 	}
 
 	record Node(Map<String, Node> children, ArgumentNode argument, RegisteredCommand command) {

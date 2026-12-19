@@ -48,6 +48,21 @@ public final class ProxyPlayer implements Player {
 
 	private BiConsumer<BackendServer, SwitchRequest> switchRequest;
 
+    private Runnable commandRefresh;
+
+    public void onCommandRefresh(@Nullable Runnable handler) {
+        commandRefresh = handler;
+    }
+
+    @Override
+    public void refreshCommands() {
+        connection.eventLoop().execute(() -> {
+            if (commandRefresh != null) {
+                commandRefresh.run();
+            }
+        });
+    }
+
 	private final ProtocolConnection connection;
 
 	private final AuthenticatedProfile profile;

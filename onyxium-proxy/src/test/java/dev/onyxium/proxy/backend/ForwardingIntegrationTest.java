@@ -12,6 +12,7 @@ import java.io.StringReader;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -24,6 +25,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
+import com.github.luben.zstd.Zstd;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -165,6 +167,26 @@ public class ForwardingIntegrationTest {
 		game.parent().close().sync();
 		assertTrue(server.closeFuture().await(10, TimeUnit.SECONDS));
 		assertFalse(server.isActive());
+	}
+
+	@Test
+	public void refreshesCommandTreeWithoutAnotherBackendSync() throws Exception {
+		start(false);
+		assertThat(received.poll(10, TimeUnit.SECONDS)).isInstanceOf(ServerAuthToken.class);
+		assertThat(received.poll(10, TimeUnit.SECONDS)).isInstanceOf(UnknownPacket.class);
+		var empty = SwitchSetup.frame(CommandTreeCodec.ID, Zstd.compress(new byte[] { 1, 0 }));
+		upstreamGame.get(10, TimeUnit.SECONDS).writeAndFlush(empty).sync();
+		assertThat(readCommands()).contains("/probe player <amount>")
+			.doesNotContain("onyxium", "restricted", "console");
+		server.permissionService().register((uuid, permission) -> permission.equals("onyxium.status"));
+		server.players().iterator().next().refreshCommands();
+		assertThat(readCommands()).contains("/onyxium", "/probe player").doesNotContain("restricted", "console");
+	}
+
+	private String readCommands() throws InterruptedException {
+		var packet = (UnknownPacket) received.poll(10, TimeUnit.SECONDS);
+		assertThat(packet.id()).isEqualTo(CommandTreeCodec.ID);
+		return new String(BackendAssets.decompress(packet), StandardCharsets.UTF_8);
 	}
 
 	@Test

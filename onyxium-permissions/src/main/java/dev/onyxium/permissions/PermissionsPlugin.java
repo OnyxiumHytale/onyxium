@@ -86,6 +86,7 @@ public final class PermissionsPlugin extends Plugin implements PermissionProvide
 			}
 			config.save();
 			grants = Map.copyOf(config.players);
+			player.refreshCommands();
 		}
 		list(console, player);
 	}

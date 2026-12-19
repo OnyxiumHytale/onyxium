@@ -9,7 +9,9 @@ import org.slf4j.LoggerFactory;
 import dev.onyxium.eventbus.EventBus;
 import dev.onyxium.proxy.api.ProxyServer;
 import dev.onyxium.proxy.api.backend.BackendServer;
+import dev.onyxium.proxy.api.command.BackendIds;
 import dev.onyxium.proxy.api.command.CommandDispatcher;
+import dev.onyxium.proxy.api.command.PlayerNames;
 import dev.onyxium.proxy.api.network.NetworkManager;
 import dev.onyxium.proxy.api.permission.PermissionService;
 import dev.onyxium.proxy.api.player.Player;
@@ -48,7 +50,10 @@ public final class OnyxiumProxy implements ProxyServer, Lifecycle {
 
 		this.commandDispatcher.argumentParser().register(Player.class, name -> player(name).orElseThrow(IllegalArgumentException::new));
 
-		this.commandDispatcher.registerHandler(new ProxyCommands(this));
+		var providers = commandDispatcher.suggestionProviders();
+		providers.register(BackendIds.class, new BackendIds(this));
+		providers.register(PlayerNames.class, new PlayerNames(this));
+		commandDispatcher.registerHandler(new ProxyCommands(this));
 	}
 
 	@Override
